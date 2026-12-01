@@ -110,7 +110,7 @@ export interface Transaction {
   id: number;
   amount: number;
   balance_after: number;
-  kind: 'signup' | 'bet' | 'payout' | 'refund' | 'admin' | 'reward' | 'property' | 'rent' | 'sponsor' | 'sports';
+  kind: 'signup' | 'bet' | 'payout' | 'refund' | 'admin' | 'reward' | 'property' | 'rent' | 'sponsor' | 'sports' | 'achievement';
   note: string | null;
   created_at: string;
   match_id: string | null;
@@ -174,4 +174,15 @@ export interface SportsCoupon {
   created_at: string;
   settled_at: string | null;
   legs: SportsLeg[];
+}
+
+export interface Achievement {
+  id: number;
+  kind: 'pair_goals' | 'player_goals' | 'win_streak' | 'pair_conceded' | 'margin';
+  match_id: string;
+  value: number;
+  players: string[];
+  keeper: string | null;
+  paid: number;
+  achieved_at: string;
 }

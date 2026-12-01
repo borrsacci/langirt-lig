@@ -2,10 +2,10 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { create } from 'zustand';
 import { rpc } from './api';
 import { supabase } from './supabase';
-import type { Property, PropertyOwner, Sponsorship, SportsCoupon, SportsEvent } from './types';
+import type { Achievement, Property, PropertyOwner, Sponsorship, SportsCoupon, SportsEvent } from './types';
 import type { Bet, HistoryMatch, LeaderRow, Market, MatchEvent, MatchRow, Player, Profile, Selection } from './types';
 
-type Part = 'access' | 'estate' | 'sports' | 'sportsCoupons' | 'me' | 'profiles' | 'players' | 'current' | 'events' | 'markets' | 'matchBets' | 'myBets' | 'allBets' | 'queue' | 'history' | 'leaderboard';
+type Part = 'achievements' | 'access' | 'estate' | 'sports' | 'sportsCoupons' | 'me' | 'profiles' | 'players' | 'current' | 'events' | 'markets' | 'matchBets' | 'myBets' | 'allBets' | 'queue' | 'history' | 'leaderboard';
 
 interface State {
   booted: boolean;
@@ -30,6 +30,7 @@ interface State {
   owners: PropertyOwner[];
   sponsorships: Sponsorship[];
   rentMult: number;
+  achievements: Achievement[];
   /** bültendeki (başlamamış) futbol maçları */
   sportsEvents: SportsEvent[];
   /** herkesin futbol kuponları (son 300) */
@@ -91,6 +92,10 @@ export const useStore = create<State>((set, get) => {
         sponsorships: (s.data ?? []).map((x) => num(x as Sponsorship, ['price'])),
         rentMult: m.data ? Number(m.data.value) : 1,
       });
+    },
+    achievements: async () => {
+      const { data } = await supabase.from('achievements').select('*').order('id', { ascending: false });
+      if (data) set({ achievements: data.map((a) => num(a as Achievement, ['paid'])) });
     },
     sports: async () => {
       const { data } = await supabase
@@ -217,6 +222,7 @@ export const useStore = create<State>((set, get) => {
     owners: [],
     sponsorships: [],
     rentMult: 1,
+    achievements: [],
     sportsEvents: [],
     sportsCoupons: [],
     online: true,
@@ -238,14 +244,14 @@ export const useStore = create<State>((set, get) => {
       if (gen !== generation) return;
       const me = get().me;
       if (me?.status === 'active') {
-        await Promise.all([get().refresh('access', 'estate', 'sportsCoupons', 'profiles', 'players', 'current', 'myBets', 'allBets', 'queue', 'history', 'leaderboard'), get().syncClock()]);
+        await Promise.all([get().refresh('access', 'achievements', 'estate', 'sportsCoupons', 'profiles', 'players', 'current', 'myBets', 'allBets', 'queue', 'history', 'leaderboard'), get().syncClock()]);
         if (gen !== generation) return;
         channel = supabase
           .channel(`db-${gen}-${Date.now()}`)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, (p: any) => {
             const st = p.new?.status;
             const parts: Part[] = ['current', 'queue', 'myBets'];
-            if (st === 'approved' || st === 'rejected' || st === 'cancelled') parts.push('history', 'leaderboard', 'me', 'allBets');
+            if (st === 'approved' || st === 'rejected' || st === 'cancelled') parts.push('history', 'leaderboard', 'me', 'allBets', 'achievements', 'estate');
             if (st === 'live') parts.push('allBets');
             if (p.new?.id && p.new.id === get().current?.id) {
               // canlı skor için gelen satırı beklemeden uygula

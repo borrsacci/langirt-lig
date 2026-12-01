@@ -251,16 +251,22 @@ function RecordsView({ stats }: { stats: ReturnType<typeof computeStats> }) {
     }
     return r;
   };
+  // dakika başına ortalamalar; şansla öne çıkmamak için o mevkide en az bir maç süresi (6 dk) gerekir
+  const MIN = 60000;
   const minK = all.filter((s) => s.msK >= HALF_MS * 2);
   const minF = all.filter((s) => s.msF >= HALF_MS * 2);
-  const recs: [string, string, { x: PlayerStat; v: number } | null, (v: number) => string][] = [
-    ['Gol kralı', 'En çok gol atan', best(all, (s) => s.goals), (v) => `${v} gol`],
-    ['Duvar', 'Kaleciyken yarı başına en az gol yiyen', best(minK, concededPerHalf, -1), (v) => `${dec(v, 2)} gol`],
-    ['Keskin nişancı', 'Forvetken yarı başına en çok gol atan', best(minF, goalsPerHalfF), (v) => `${dec(v, 2)} gol`],
+  const minAll = all.filter((s) => s.msF + s.msK >= HALF_MS * 2);
+  const perMin = (n: number, ms: number) => (ms > 0 ? n / (ms / MIN) : null);
+  const pm = (v: number) => `${dec(v, 2)} gol/dk`;
+  const recs: [string, string, { x: PlayerStat; v: number } | null, (v: number, x: PlayerStat) => string][] = [
+    ['Gol kralı', 'Dakika başına en çok gol', best(minAll, (s) => perMin(s.goals, s.msF + s.msK)), (v, x) => `${pm(v)} · ${Math.round((x.msF + x.msK) / MIN)} dk'da ${x.goals}`],
+    ['Keskin nişancı', 'Forvetken dakika başına en çok gol', best(minF, (s) => perMin(s.goalsF, s.msF)), (v, x) => `${pm(v)} · ${Math.round(x.msF / MIN)} dk'da ${x.goalsF}`],
+    ['Golcü kaleci', 'Kaleciyken dakika başına en çok gol', best(minK, (s) => perMin(s.goalsK, s.msK)), (v, x) => `${pm(v)} · ${Math.round(x.msK / MIN)} dk'da ${x.goalsK}`],
+    ['Duvar', 'Kaleciyken dakika başına en az gol yiyen', best(minK, (s) => perMin(s.conceded, s.msK), -1), (v, x) => `${pm(v)} · ${Math.round(x.msK / MIN)} dk'da ${x.conceded}`],
+    ['Kova', 'Kaleciyken dakika başına en çok gol yiyen', best(minK, (s) => perMin(s.conceded, s.msK)), (v, x) => `${pm(v)} · ${Math.round(x.msK / MIN)} dk'da ${x.conceded}`],
     ['Kral', 'En çok kazanan', best(all, (s) => s.won), (v) => `${v} galibiyet`],
     ['Seri katil', 'En uzun galibiyet serisi', best(all, (s) => s.streak), (v) => `${v} maç üst üste`],
     ['Şanssız', 'En çok kaybeden', best(all, (s) => s.lost), (v) => `${v} mağlubiyet`],
-    ['Kova', 'Kaleciyken en çok gol yiyen', best(all, (s) => s.conceded), (v) => `${v} gol`],
   ];
   const bw = stats.biggestWin;
   return (
@@ -269,10 +275,10 @@ function RecordsView({ stats }: { stats: ReturnType<typeof computeStats> }) {
         <Card key={t} className="space-y-1">
           <div className="font-display text-lg font-bold">{t}</div>
           <div className="text-xs leading-snug text-dim">{d}</div>
-          {r && r.v > 0 ? (
+          {r && (r.v > 0 || t === 'Duvar') ? (
             <div className="pt-1.5">
               <div className="truncate font-semibold">{name(r.x.id)}</div>
-              <div className="text-sm text-brass num">{f(r.v)}</div>
+              <div className="text-sm text-brass num">{f(r.v, r.x)}</div>
             </div>
           ) : (
             <div className="pt-1.5 text-sm text-dim">Yeterli veri yok</div>
