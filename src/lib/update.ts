@@ -8,7 +8,8 @@ export interface UpdateInfo {
 
 export const currentVersion = Number(__APP_VERSION__) || 0;
 
-export async function checkUpdate(): Promise<UpdateInfo | null> {
+/** ignoreDismiss: "Sonra" denmiş olsa da göster (Profil'deki güncelleme kartı için) */
+export async function checkUpdate(ignoreDismiss = false): Promise<UpdateInfo | null> {
   const base = import.meta.env.VITE_SUPABASE_URL as string | undefined;
   if (!base || !currentVersion || !isNative) return null;
   try {
@@ -16,15 +17,27 @@ export async function checkUpdate(): Promise<UpdateInfo | null> {
     if (!r.ok) return null;
     const j = (await r.json()) as UpdateInfo;
     if (j.version <= currentVersion) return null;
-    // "Sonra" denen sürüm bir daha sorulmaz; daha yeni bir sürüm çıkınca tekrar haber verilir
-    if (Number(safeGet(DISMISS_KEY)) >= j.version) return null;
+    // "Sonra" denince şerit birkaç saat gizlenir; sonra tekrar çıkar. Profil'de her zaman görünür.
+    if (!ignoreDismiss) {
+      const d = parseDismiss(safeGet(DISMISS_KEY));
+      if (d && d.version >= j.version && Date.now() < d.until) return null;
+    }
     return j;
   } catch {
     return null;
   }
 }
 
-const DISMISS_KEY = 'langirt-update-dismissed';
+const DISMISS_KEY = 'langirt-update-snooze';
+const SNOOZE_MS = 3 * 3600_000;
+function parseDismiss(v: string | null): { version: number; until: number } | null {
+  try {
+    const j = v ? JSON.parse(v) : null;
+    return j && typeof j.version === 'number' && typeof j.until === 'number' ? j : null;
+  } catch {
+    return null;
+  }
+}
 function safeGet(k: string): string | null {
   try {
     return localStorage.getItem(k);
@@ -34,7 +47,8 @@ function safeGet(k: string): string | null {
 }
 export function dismissUpdate(version: number) {
   try {
-    localStorage.setItem(DISMISS_KEY, String(version));
+    localStorage.setItem(DISMISS_KEY, JSON.stringify({ version, until: Date.now() + SNOOZE_MS }));
+    localStorage.removeItem('langirt-update-dismissed'); // eski sürümün kalıcı "Sonra" kaydı
   } catch {
     /* depolama yoksa önemli değil */
   }

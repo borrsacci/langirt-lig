@@ -9,6 +9,9 @@ import { Button, Card, Coin, Section, cn, confirm } from '../ui/kit';
 import { AdminScreen } from './Admin';
 import { NotificationsCard } from '../ui/notifications';
 import { unregisterThisDevice } from '../lib/push';
+import { checkUpdate, currentVersion, type UpdateInfo } from '../lib/update';
+import { isNative } from '../lib/native';
+import { Download } from 'lucide-react';
 
 const KIND: Record<Transaction['kind'], string> = {
   signup: 'Hoş geldin bonusu',
@@ -33,6 +36,10 @@ export function ProfileScreen() {
   const players = useStore((s) => s.players);
   const [admin, setAdmin] = useState(false);
   const [tx, setTx] = useState<Transaction[]>([]);
+  const [upd, setUpd] = useState<UpdateInfo | null>(null);
+  useEffect(() => {
+    checkUpdate(true).then(setUpd);
+  }, []);
 
   useEffect(() => {
     supabase
@@ -69,6 +76,16 @@ export function ProfileScreen() {
         </div>
         <Coin value={coin(me.balance)} className="font-display text-2xl text-brass" />
       </Card>
+
+      {upd && (
+        <a href={upd.url} className="flex w-full items-center gap-3 rounded-2xl bg-brass px-4 py-4 text-pitch active:bg-brass-deep">
+          <Download />
+          <div className="flex-1">
+            <div className="font-semibold">Yeni sürüm hazır</div>
+            <div className="text-sm text-pitch/75">Dokunup indirin, sonra açılan dosyayı kurun.</div>
+          </div>
+        </a>
+      )}
 
       {me.is_admin && (
         <button onClick={() => setAdmin(true)} className="flex w-full items-center gap-3 rounded-2xl bg-brass/15 px-4 py-4 text-left active:bg-brass/25">
@@ -114,7 +131,10 @@ export function ProfileScreen() {
       >
         <LogOut size={18} /> Çıkış yap
       </Button>
-      <p className="text-center text-xs text-dim">Sürüm {__APP_VERSION__}</p>
+      <p className="text-center text-xs text-dim">
+        Sürüm {__APP_VERSION__}
+        {isNative && !upd && currentVersion > 0 && ' · güncel'}
+      </p>
     </div>
   );
 }
