@@ -60,7 +60,9 @@ Sonra **Actions → Yayınla → Run workflow** ile çalıştırın; sonraki her
 https://PROJE_KIMLIGI.supabase.co/storage/v1/object/public/app/langirt-ligi.apk
 ```
 
-Link, Actions çalışmasının özet sayfasında da yazar. Bu linki ofis grubuna atmanız yeterli. Sonraki sürümlerde uygulama "Yeni sürüm hazır" diye kendisi haber verir.
+Link, Actions çalışmasının özet sayfasında da yazar. Bu linki ofis grubuna atmanız yeterli.
+
+**Güncellemeler kendiliğinden gelir.** Arayüz ve özellik değişiklikleri APK kurmadan telefonlara iner: uygulama açılınca veya öne gelince yeni paketi arka planda indirir, kullanıcı uygulamadan çıkınca (ya da açılışın ilk saniyelerinde) geçer. Yeni paket açılmazsa uygulama kendiliğinden önceki sürüme döner. Sadece Android tarafı değişirse (yeni eklenti, izin) yeni APK yayınlanır ve uygulama "Yeni sürüm hazır" diye haber verir; bu nadiren olur.
 
 ### iPhone (web sürümü)
 

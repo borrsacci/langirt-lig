@@ -107,10 +107,11 @@ function EventRow({ e }: { e: BankEvent }) {
 
 function NewLoan({ onDone }: { onDone: (m: string) => Promise<void> }) {
   const quote = useStore((s) => s.bank.quote)!;
+  const matchOn = useStore((s) => s.current?.status === 'open' || s.current?.status === 'live');
   const [raw, setRaw] = useState('');
   const [term, setTerm] = useState<number>(20);
   const amt = parse(raw);
-  const valid = amt >= MIN_LOAN && amt <= quote.limit && quote.enabled;
+  const valid = amt >= MIN_LOAN && amt <= quote.limit && quote.enabled && !matchOn;
   const inst = valid ? installment(amt, quote.rate, term) : null;
   const total = valid ? totalRepay(amt, quote.rate, term) : null;
   return (
@@ -153,7 +154,8 @@ function NewLoan({ onDone }: { onDone: (m: string) => Promise<void> }) {
             </div>
           </div>
         )}
-        {raw !== '' && !valid && (
+        {matchOn && <p className="text-sm text-loss">Açık veya oynanan bir maç varken kredi çekilemez. Maç bitince tekrar dene.</p>}
+        {raw !== '' && !valid && !matchOn && (
           <p className="text-sm text-loss">{amt > quote.limit ? `Limitin ${coin(quote.limit)} coin.` : `En az ${MIN_LOAN} coin çekebilirsin.`}</p>
         )}
         <Button

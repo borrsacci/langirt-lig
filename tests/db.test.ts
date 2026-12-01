@@ -619,6 +619,13 @@ d('veritabanı kuralları', () => {
     await expectErr(as(U5, 'select take_loan($1, 10)', [q.limit + 10]), /Limitiniz/);
     // Sefa'nın bütün parasını sıfırla ki taksit ödeyemesin
     await as(A, 'select admin_adjust_balance($1, $2, $3)', [U5, -(await bal(U5)), 'test']);
+    // açık maç varken kredi yok
+    const Mo = await createMatch(A, { AF: P['Okan'], AK: P['Caner'], BF: P['Burak'], BK: P['Tolga'] });
+    await expectErr(as(U5, 'select take_loan(1000, 10)'), /Açık veya oynanan bir maç/);
+    await as(U2, 'select start_match($1)', [Mo]);
+    await expectErr(as(U5, 'select take_loan(1000, 10)'), /Açık veya oynanan bir maç/);
+    await as(U2, 'select finish_early($1)', [Mo]);
+    await as(A, 'select reject_match($1, null)', [Mo]);
     await as(U5, 'select take_loan(1000, 10)');
     await expectErr(as(U5, 'select take_loan(100, 10)'), /mevcut krediyi/);
     const l0 = await loan(U5);

@@ -1,4 +1,6 @@
-// Yeni sürüm kontrolü: CI her derlemede version.json yükler
+// Yeni APK kontrolü: CI sadece uygulamanın yerel (Android) kısmı değişince yeni APK ve version.json yükler.
+// Arayüz güncellemeleri APK'sız, kendiliğinden gelir (ota.ts).
+import { App } from '@capacitor/app';
 import { isNative } from './native';
 
 export interface UpdateInfo {
@@ -8,7 +10,7 @@ export interface UpdateInfo {
 
 export const currentVersion = Number(__APP_VERSION__) || 0;
 
-/** ignoreDismiss: "Sonra" denmiş olsa da göster (Profil'deki güncelleme kartı için) */
+/** Kurulu APK'dan yeni APK var mı. ignoreDismiss: "Sonra" denmiş olsa da göster (Profil'deki güncelleme kartı için) */
 export async function checkUpdate(ignoreDismiss = false): Promise<UpdateInfo | null> {
   const base = import.meta.env.VITE_SUPABASE_URL as string | undefined;
   if (!base || !currentVersion || !isNative) return null;
@@ -16,7 +18,9 @@ export async function checkUpdate(ignoreDismiss = false): Promise<UpdateInfo | n
     const r = await fetch(`${base}/storage/v1/object/public/app/version.json?t=${Date.now()}`, { cache: 'no-store' });
     if (!r.ok) return null;
     const j = (await r.json()) as UpdateInfo;
-    if (j.version <= currentVersion) return null;
+    // kurulu APK'nın numarası (otomatik güncellemeyle gelen arayüz sürümü değil)
+    const native = Number((await App.getInfo()).build) || currentVersion;
+    if (j.version <= native) return null;
     // "Sonra" denince şerit birkaç saat gizlenir; sonra tekrar çıkar. Profil'de her zaman görünür.
     if (!ignoreDismiss) {
       const d = parseDismiss(safeGet(DISMISS_KEY));
