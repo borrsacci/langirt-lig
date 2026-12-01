@@ -2,6 +2,7 @@
 // koyar ve web.json'u günceller. Uygulama açılınca ve öne gelince kontrol eder, arka planda indirir;
 // paket kullanıcı uygulamadan çıkınca (arka plana alınca) devreye girer. Açılışın ilk saniyelerinde
 // inerse hemen uygulanır; Profil'den "Şimdi yükle" ile de geçilir. Paket bozuksa eklenti eski sürüme döner.
+// Eklenti her paket için SHA-256 sağlama toplamı ister (web.json "checksum"); yoksa indirmeyi reddeder.
 // Yeni paket daha yeni bir APK gerektiriyorsa (min_native) indirilmez; o zaman "Yeni sürüm" şeridi APK'yı önerir.
 import { App } from '@capacitor/app';
 import { CapacitorUpdater } from '@capgo/capacitor-updater';

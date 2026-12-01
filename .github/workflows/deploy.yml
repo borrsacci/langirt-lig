@@ -184,13 +184,15 @@ jobs:
           fi
 
           # 2) Uygulama kodu değiştiyse arayüz paketi: telefonlar kendiliğinden günceller
-          if [ "$APP_COMMIT" = "$(echo "$OLD_WEB" | jq -r '.commit // empty')" ]; then
+          # (eklenti sağlama toplamı olmayan paketi reddeder; eski web.json'da yoksa yeniden yayınla)
+          if [ "$APP_COMMIT" = "$(echo "$OLD_WEB" | jq -r '.commit // empty')" ] && [ -n "$(echo "$OLD_WEB" | jq -r '.checksum // empty')" ]; then
             echo "Uygulama kodu değişmedi; güncelleme yayınlanmadı." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           (cd dist && zip -qr ../web.zip .)
+          SUM=$(sha256sum web.zip | cut -d' ' -f1)
           up "web-$RUN.zip" application/zip 31536000 web.zip
-          printf '{"version": %s, "url": "%s/public/app/web-%s.zip", "min_native": %s, "commit": "%s"}' "$RUN" "$BASE" "$RUN" "$MIN_NATIVE" "$APP_COMMIT" > web.json
+          printf '{"version": %s, "url": "%s/public/app/web-%s.zip", "checksum": "%s", "min_native": %s, "commit": "%s"}' "$RUN" "$BASE" "$RUN" "$SUM" "$MIN_NATIVE" "$APP_COMMIT" > web.json
           up web.json application/json 30 web.json
           echo "Otomatik güncelleme yayınlandı (sürüm $RUN, en az APK $MIN_NATIVE)." | tee -a "$GITHUB_STEP_SUMMARY"
           # iki önceki paketi sil (yeni sürümü henüz okumamış telefon bir öncekini indirebilsin)
