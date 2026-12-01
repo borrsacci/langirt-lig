@@ -10,6 +10,7 @@ import { AdminScreen } from './Admin';
 import { NotificationsCard } from '../ui/notifications';
 import { unregisterThisDevice } from '../lib/push';
 import { checkUpdate, currentVersion, type UpdateInfo } from '../lib/update';
+import { applyOta, checkOta, useOta } from '../lib/ota';
 import { isNative } from '../lib/native';
 import { Download } from 'lucide-react';
 
@@ -37,6 +38,7 @@ export function ProfileScreen() {
   const [admin, setAdmin] = useState(false);
   const [tx, setTx] = useState<Transaction[]>([]);
   const [upd, setUpd] = useState<UpdateInfo | null>(null);
+  const ota = useOta();
   const bank = useStore((s) => s.bank);
   const openLoan = bank.loan && bank.loan.status !== 'closed' ? bank.loan.outstanding : 0;
   const net = Math.round((me.balance + (bank.account?.deposit ?? 0) - openLoan) * 100) / 100;
@@ -139,8 +141,31 @@ export function ProfileScreen() {
       </Button>
       <p className="text-center text-xs text-dim">
         Sürüm {__APP_VERSION__}
-        {isNative && !upd && currentVersion > 0 && ' · güncel'}
+        {isNative && ota.native ? ` (APK ${ota.native})` : ''}
       </p>
+      {isNative && currentVersion > 0 && <OtaLine />}
+    </div>
+  );
+}
+
+function OtaLine() {
+  const { state } = useOta();
+  const text =
+    state.s === 'checking' ? 'Güncelleme kontrol ediliyor…'
+    : state.s === 'current' ? 'Güncel'
+    : state.s === 'downloading' ? `Sürüm ${state.version} indiriliyor…`
+    : state.s === 'ready' ? `Sürüm ${state.version} hazır`
+    : state.s === 'needs_apk' ? `Sürüm ${state.latest} için yeni APK gerekiyor (yukarıdaki kart)`
+    : state.s === 'error' ? `Güncelleme hatası: ${state.message}`
+    : 'Güncelleme henüz kontrol edilmedi';
+  return (
+    <div className="flex items-center justify-center gap-3 text-xs">
+      <span className={state.s === 'error' ? 'text-loss' : 'text-dim'}>{text}</span>
+      {state.s === 'ready' ? (
+        <button onClick={() => applyOta()} className="font-semibold text-brass">Şimdi yükle</button>
+      ) : state.s !== 'checking' && state.s !== 'downloading' ? (
+        <button onClick={() => checkOta(true)} className="font-semibold text-chrome">Kontrol et</button>
+      ) : null}
     </div>
   );
 }

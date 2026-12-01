@@ -13,6 +13,7 @@ import { LeagueScreen } from './screens/League';
 import { Coin, ConfirmHost, Spinner, Toasts, cn } from './ui/kit';
 import { coin } from './lib/format';
 import { checkUpdate, dismissUpdate, type UpdateInfo } from './lib/update';
+import { applyOta, useOta } from './lib/ota';
 
 import { type Tab, useNav } from './lib/nav';
 import { initPush } from './lib/push';
@@ -101,6 +102,7 @@ function Shell() {
   };
 
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const otaReady = useOta((s) => s.state.s === 'ready');
   useEffect(() => {
     checkUpdate().then(setUpdate);
     return onResume(() => checkUpdate().then(setUpdate));
@@ -154,6 +156,11 @@ function Shell() {
               Sonra
             </button>
           </div>
+        )}
+        {!update && otaReady && (
+          <button onClick={() => applyOta()} className="w-full bg-brass px-4 py-2.5 text-left text-sm font-semibold text-pitch">
+            Güncelleme indi. Yüklemek için dokunun (uygulama birkaç saniye yeniden açılır).
+          </button>
         )}
         {!online && (
           <div className="bg-loss/15 px-4 py-1.5 text-center text-xs font-medium text-loss">Bağlantı koptu, yeniden bağlanıyor…</div>
