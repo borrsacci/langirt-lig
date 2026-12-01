@@ -32,7 +32,12 @@ async function register(page, username, name, pw = 'sifre123') {
   await page.getByRole('button', { name: 'Hesap aç' }).last().click();
 }
 async function tab(page, name) {
-  await page.locator('nav').getByRole('button', { name }).click();
+  // Profil üst bardan; Sıralama ve İstatistik "Lig" sekmesinin içinde
+  if (name === 'Profil') await page.getByRole('button', { name: 'Profil' }).click();
+  else if (name === 'Sıralama' || name === 'İstatistik') {
+    await page.locator('nav').getByRole('button', { name: 'Lig' }).click();
+    await page.getByRole('button', { name, exact: true }).click();
+  } else await page.locator('nav').getByRole('button', { name }).click();
   await wait(300);
 }
 async function confirmSheet(page, okText) {

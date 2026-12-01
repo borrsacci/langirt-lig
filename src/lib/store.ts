@@ -2,9 +2,10 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { create } from 'zustand';
 import { rpc } from './api';
 import { supabase } from './supabase';
+import type { Property, PropertyOwner, Sponsorship, SportsCoupon, SportsEvent } from './types';
 import type { Bet, HistoryMatch, LeaderRow, Market, MatchEvent, MatchRow, Player, Profile, Selection } from './types';
 
-type Part = 'access' | 'me' | 'profiles' | 'players' | 'current' | 'events' | 'markets' | 'matchBets' | 'myBets' | 'allBets' | 'queue' | 'history' | 'leaderboard';
+type Part = 'access' | 'estate' | 'sports' | 'sportsCoupons' | 'me' | 'profiles' | 'players' | 'current' | 'events' | 'markets' | 'matchBets' | 'myBets' | 'allBets' | 'queue' | 'history' | 'leaderboard';
 
 interface State {
   booted: boolean;
@@ -24,6 +25,15 @@ interface State {
   leaderboard: LeaderRow[];
   /** kura çekip maç açabilir mi (admin ayarına göre) */
   canCreate: boolean;
+  canSeeEstate: boolean;
+  properties: Property[];
+  owners: PropertyOwner[];
+  sponsorships: Sponsorship[];
+  rentMult: number;
+  /** bültendeki (başlamamış) futbol maçları */
+  sportsEvents: SportsEvent[];
+  /** herkesin futbol kuponları (son 300) */
+  sportsCoupons: SportsCoupon[];
   /** sunucu saati − cihaz saati (ms) */
   offset: number;
   online: boolean;
@@ -44,6 +54,8 @@ const fixBet = (b: any): Bet => {
   return x;
 };
 
+const fixEvent = (e: any): SportsEvent => num(e, ['odds_home', 'odds_draw', 'odds_away', 'odds_over', 'odds_under']);
+
 let channel: RealtimeChannel | null = null;
 let poll: ReturnType<typeof setInterval> | null = null;
 let generation = 0;
@@ -63,8 +75,46 @@ export const useStore = create<State>((set, get) => {
 
   const loaders: Record<Part, () => Promise<void>> = {
     access: async () => {
-      const a = await rpc<{ can_create_match: boolean }>('my_access').catch(() => null);
-      set({ canCreate: !!a?.can_create_match });
+      const a = await rpc<{ can_create_match: boolean; can_see_estate: boolean }>('my_access').catch(() => null);
+      set({ canCreate: !!a?.can_create_match, canSeeEstate: !!a?.can_see_estate });
+    },
+    estate: async () => {
+      const [p, o, s, m] = await Promise.all([
+        supabase.from('properties').select('*').order('sort'),
+        supabase.from('property_owners').select('*'),
+        supabase.from('sponsorships').select('*'),
+        supabase.from('app_settings').select('value').eq('key', 'rent_multiplier').maybeSingle(),
+      ]);
+      set({
+        properties: (p.data ?? []).map((x) => num(x as Property, ['price', 'base_rent'])),
+        owners: (o.data ?? []).map((x) => num(x as PropertyOwner, ['invested'])),
+        sponsorships: (s.data ?? []).map((x) => num(x as Sponsorship, ['price'])),
+        rentMult: m.data ? Number(m.data.value) : 1,
+      });
+    },
+    sports: async () => {
+      const { data } = await supabase
+        .from('sports_events')
+        .select('*')
+        .eq('status', 'scheduled')
+        .gt('commence_time', new Date().toISOString())
+        .order('commence_time')
+        .limit(400);
+      if (data) set({ sportsEvents: data.map(fixEvent) });
+    },
+    sportsCoupons: async () => {
+      const { data } = await supabase
+        .from('sports_coupons')
+        .select('*, legs:sports_coupon_legs(*, event:sports_events(*))')
+        .order('created_at', { ascending: false })
+        .limit(300);
+      if (data)
+        set({
+          sportsCoupons: data.map((c: any) => ({
+            ...num(c, ['stake', 'odds', 'payout']),
+            legs: (c.legs ?? []).map((l: any) => ({ ...num(l, ['odds']), event: l.event ? fixEvent(l.event) : undefined })),
+          })),
+        });
     },
     me: async () => {
       const uid = get().uid;
@@ -162,6 +212,13 @@ export const useStore = create<State>((set, get) => {
     leaderboard: [],
     offset: 0,
     canCreate: false,
+    canSeeEstate: false,
+    properties: [],
+    owners: [],
+    sponsorships: [],
+    rentMult: 1,
+    sportsEvents: [],
+    sportsCoupons: [],
     online: true,
 
     async start(uid) {
@@ -181,7 +238,7 @@ export const useStore = create<State>((set, get) => {
       if (gen !== generation) return;
       const me = get().me;
       if (me?.status === 'active') {
-        await Promise.all([get().refresh('access', 'profiles', 'players', 'current', 'myBets', 'allBets', 'queue', 'history', 'leaderboard'), get().syncClock()]);
+        await Promise.all([get().refresh('access', 'estate', 'sportsCoupons', 'profiles', 'players', 'current', 'myBets', 'allBets', 'queue', 'history', 'leaderboard'), get().syncClock()]);
         if (gen !== generation) return;
         channel = supabase
           .channel(`db-${gen}-${Date.now()}`)
@@ -200,6 +257,10 @@ export const useStore = create<State>((set, get) => {
           .on('postgres_changes', { event: '*', schema: 'public', table: 'bets' }, () => schedule('matchBets', 'myBets', 'allBets', 'leaderboard'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => schedule('me', 'access', 'profiles', 'leaderboard'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, () => schedule('players'))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'property_owners' }, () => schedule('estate'))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'sponsorships' }, () => schedule('estate'))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'sports_coupons' }, () => schedule('sportsCoupons'))
+          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'sports_events' }, () => schedule('sports'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'selections' }, () => schedule('markets', 'myBets'))
           .subscribe((status) => {
             const online = status === 'SUBSCRIBED';

@@ -45,7 +45,7 @@ try {
   // admin arayüzden Patron'u kısıtlar
   const a = await page();
   await login(a, 'okan');
-  await a.locator('nav').getByRole('button', { name: 'Profil' }).click();
+  await a.getByRole('button', { name: 'Profil' }).click();
   await a.getByText('Admin paneli').click();
   await a.getByRole('button', { name: /Kullanıcılar/ }).click();
   await a.getByRole('button', { name: /Patron/ }).click();
@@ -62,7 +62,9 @@ try {
   await a.screenshot({ path: '/tmp/shots/v-admin-liste.png' });
 
   // bahis açık bir maç var
-  await call('/functions/v1/create-match', U.caner.tok, { lineup: { AF: pid.Okan, AK: pid.Caner, BF: pid.Burak, BK: pid.Tolga } });
+  if (process.env.SERVICE) // Deno yoksa maçı doğrudan servis çağrısıyla aç (oranlar boş)
+    await call('/rest/v1/rpc/svc_create_match', process.env.SERVICE, { p_created_by: U.caner.id, p_lineup: { AF: pid.Okan, AK: pid.Caner, BF: pid.Burak, BK: pid.Tolga }, p_markets: [], p_model: {} });
+  else await call('/functions/v1/create-match', U.caner.tok, { lineup: { AF: pid.Okan, AK: pid.Caner, BF: pid.Burak, BK: pid.Tolga } });
 
   // Patron hiçbir şey göremez
   const p = await page();
@@ -72,10 +74,12 @@ try {
   check(!(await p.getByText('Bahis açık').count()), 'kısıtlı kullanıcı açık maçı görüyor');
   check(!(await p.getByText('Bildirimler').count()), 'kısıtlı kullanıcı bildirim ayarını görüyor');
   await p.screenshot({ path: '/tmp/shots/v-kisitli-mac.png' });
-  await p.locator('nav').getByRole('button', { name: 'Sıralama' }).click();
+  check(!(await p.locator('nav').getByRole('button', { name: 'Emlak' }).count()), 'kısıtlı kullanıcı Emlak sekmesini görüyor');
+  check(!(await p.getByText('Langırt', { exact: true }).count()), 'kısıtlı kullanıcı langırt kuponlarını görüyor');
+  await p.locator('nav').getByRole('button', { name: 'Lig' }).click();
   await wait(500);
   check((await p.locator('li').count()) === 1, 'kısıtlı kullanıcı diğerlerini sıralamada görüyor');
-  await p.locator('nav').getByRole('button', { name: 'Profil' }).click();
+  await p.getByRole('button', { name: 'Profil' }).click();
   await wait(300);
   check(!(await p.getByText('Admin paneli').count()), 'admin paneli görünüyor');
   check(!(await p.getByText(/görünürlük|Erişim/i).count()), 'erişim ayarı kişiye görünüyor');

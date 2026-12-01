@@ -103,6 +103,7 @@ function Users() {
   return (
     <div className="space-y-5">
       <GrantAll />
+      <RentMultiplier />
       {pending.length > 0 && (
         <Section title="Onay bekleyenler">
           {pending.map((p) => (
@@ -168,6 +169,38 @@ function GrantAll() {
         >
           Herkese ver
         </Button>
+      </Card>
+    </Section>
+  );
+}
+
+function RentMultiplier() {
+  const cur = useStore((s) => s.rentMult);
+  const refresh = useStore((s) => s.refresh);
+  const [v, setV] = useState<string | null>(null);
+  const val = v ?? String(cur).replace('.', ',');
+  const num = Number(val.replace(',', '.'));
+  return (
+    <Section title="Emlak kira çarpanı">
+      <Card className="space-y-2">
+        <p className="text-sm text-dim">
+          Tüm kiralar ve sponsor gelirleri bununla çarpılır. 1 normal, 0 emlak gelirini durdurur, 2 iki katına çıkarır. Şu an ×{String(cur).replace('.', ',')}.
+        </p>
+        <div className="flex gap-2">
+          <input className={cn(inputCls, 'flex-1')} inputMode="decimal" value={val} onChange={(e) => setV(e.target.value.replace(/[^0-9.,]/g, ''))} />
+          <Button
+            variant="brass"
+            disabled={!(num >= 0 && num <= 5) || num === cur || val === ''}
+            onClick={async () => {
+              await rpc('admin_set_rent_multiplier', { p_value: num });
+              setV(null);
+              await refresh('estate');
+              toast(`Kira çarpanı ×${String(num).replace('.', ',')} oldu`);
+            }}
+          >
+            Kaydet
+          </Button>
+        </div>
       </Card>
     </Section>
   );

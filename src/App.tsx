@@ -1,4 +1,4 @@
-import { BarChart3, CircleDot, Ticket, Trophy, UserRound } from 'lucide-react';
+import { Building2, CircleDot, Goal, Ticket, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { onBack, onResume, tap } from './lib/native';
 import { useStore } from './lib/store';
@@ -7,8 +7,9 @@ import { AuthScreen, NotConfigured, PendingScreen } from './screens/Auth';
 import { CouponsScreen } from './screens/Coupons';
 import { MatchScreen } from './screens/Match';
 import { ProfileScreen } from './screens/Profile';
-import { RanksScreen } from './screens/Ranks';
-import { StatsScreen } from './screens/Stats';
+import { EstateScreen } from './screens/Estate';
+import { FootballScreen } from './screens/Football';
+import { LeagueScreen } from './screens/League';
 import { Coin, ConfirmHost, Spinner, Toasts, cn } from './ui/kit';
 import { coin } from './lib/format';
 import { checkUpdate, dismissUpdate, type UpdateInfo } from './lib/update';
@@ -78,6 +79,7 @@ function Shell() {
   const profiles = useStore((s) => s.profiles);
   const adminBadge = me.is_admin ? queue.length + profiles.filter((p) => p.status === 'pending').length : 0;
   const openBets = useStore((s) => s.myBets.filter((b) => b.status === 'open').length);
+  const canSeeLeague = useStore((s) => s.canSeeEstate); // görünürlüğü "hiçbir maç" olan kişi langırt kısmını görmez
 
   useEffect(
     () =>
@@ -107,9 +109,9 @@ function Shell() {
   const items: [Tab, string, typeof CircleDot, number | boolean][] = [
     ['match', 'Maç', CircleDot, live || current?.status === 'open'],
     ['coupons', 'Kuponlar', Ticket, openBets],
-    ['stats', 'İstatistik', BarChart3, false],
-    ['ranks', 'Sıralama', Trophy, false],
-    ['profile', 'Profil', UserRound, adminBadge],
+    ['football', 'Futbol', Goal, false],
+    ...(canSeeLeague ? ([['estate', 'Emlak', Building2, false]] as [Tab, string, typeof CircleDot, boolean][]) : []),
+    ['league', 'Lig', Trophy, false],
   ];
 
   return (
@@ -120,8 +122,20 @@ function Shell() {
             <TableMark />
             <span className="font-display text-[22px] font-bold tracking-tight">Langırt Ligi</span>
           </div>
-          <button onClick={() => go('profile')} className="rounded-full bg-felt px-3 py-1.5">
+          <button
+            onClick={() => go('profile')}
+            aria-label="Profil"
+            className={cn('relative flex items-center gap-2 rounded-full py-1 pl-3 pr-1', tab === 'profile' ? 'bg-felt-2' : 'bg-felt')}
+          >
             <Coin value={coin(me.balance)} className="text-brass" />
+            <span className="flex size-7 items-center justify-center rounded-full bg-pitch font-display text-sm font-bold text-chalk">
+              {me.display_name.slice(0, 1).toLocaleUpperCase('tr')}
+            </span>
+            {adminBadge > 0 && (
+              <span className="absolute -right-1 -top-1 min-w-[18px] rounded-full bg-brass px-1 text-center text-[11px] font-bold leading-[18px] text-pitch ring-2 ring-pitch">
+                {adminBadge}
+              </span>
+            )}
           </button>
         </div>
         {update && (
@@ -148,8 +162,9 @@ function Shell() {
       <main id="main" className="no-scrollbar mx-auto w-full max-w-lg flex-1 overflow-y-auto px-4 pb-6">
         {tab === 'match' && <MatchScreen />}
         {tab === 'coupons' && <CouponsScreen />}
-        {tab === 'stats' && <StatsScreen />}
-        {tab === 'ranks' && <RanksScreen />}
+        {tab === 'football' && <FootballScreen />}
+        {tab === 'estate' && (canSeeLeague ? <EstateScreen /> : <FootballScreen />)}
+        {tab === 'league' && <LeagueScreen />}
         {tab === 'profile' && <ProfileScreen />}
       </main>
 

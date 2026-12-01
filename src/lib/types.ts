@@ -6,6 +6,30 @@ export interface Player {
   active: boolean;
 }
 
+export interface Property {
+  id: string;
+  name: string;
+  grp: string;
+  grp_name: string;
+  color: string;
+  price: number;
+  base_rent: number;
+  sort: number;
+}
+
+export interface PropertyOwner {
+  property_id: string;
+  user_id: string;
+  level: number;
+  invested: number;
+}
+
+export interface Sponsorship {
+  player_id: string;
+  user_id: string;
+  price: number;
+}
+
 export interface Profile {
   id: string;
   username: string;
@@ -25,6 +49,7 @@ export interface MatchRow extends MatchCore {
   clock_updated_at: string;
   last_ball: boolean;
   ended_early: boolean;
+  half1_manual?: boolean;
   started_at: string | null;
   finished_at: string | null;
   submitted_at: string | null;
@@ -85,7 +110,7 @@ export interface Transaction {
   id: number;
   amount: number;
   balance_after: number;
-  kind: 'signup' | 'bet' | 'payout' | 'refund' | 'admin' | 'reward';
+  kind: 'signup' | 'bet' | 'payout' | 'refund' | 'admin' | 'reward' | 'property' | 'rent' | 'sponsor' | 'sports';
   note: string | null;
   created_at: string;
   match_id: string | null;
@@ -111,3 +136,42 @@ export interface HistoryMatch extends MatchCore {
 }
 
 export type { MatchEvent };
+
+export interface SportsEvent {
+  id: string;
+  sport_key: string;
+  league: string;
+  home: string;
+  away: string;
+  commence_time: string;
+  odds_home: number | null;
+  odds_draw: number | null;
+  odds_away: number | null;
+  odds_over: number | null;
+  odds_under: number | null;
+  bookmakers: number;
+  home_score: number | null;
+  away_score: number | null;
+  status: 'scheduled' | 'finished' | 'void';
+}
+
+export interface SportsLeg {
+  coupon_id: string;
+  event_id: string;
+  pick: '1' | 'X' | '2' | 'O' | 'U';
+  odds: number;
+  result: 'pending' | 'won' | 'lost' | 'void';
+  event?: SportsEvent;
+}
+
+export interface SportsCoupon {
+  id: string;
+  user_id: string;
+  stake: number;
+  odds: number;
+  status: 'open' | 'won' | 'lost' | 'void';
+  payout: number | null;
+  created_at: string;
+  settled_at: string | null;
+  legs: SportsLeg[];
+}

@@ -9,6 +9,8 @@ import { deriveFacts } from '../supabase/functions/_shared/game.ts';
 import { fitForLineup } from '../supabase/functions/_shared/model.ts';
 import { priceMatch } from '../supabase/functions/_shared/pricing.ts';
 import { settleRule } from '../supabase/functions/_shared/settle.ts';
+import { rent } from '../supabase/functions/_shared/estate.ts';
+import { couponOdds, pickResult, toEventRow, type PickCode } from '../supabase/functions/_shared/sports.ts';
 import type { MatchEvent } from '../supabase/functions/_shared/types.ts';
 
 const HOST = process.env.PGTEST_HOST;
@@ -389,8 +391,8 @@ d('veritabanı kuralları', () => {
     await expectErr(as(A, 'select admin_set_access($1, $2, $3)', [A, 'none', true]), /Admin hesabı/);
     // kullanıcı kendi ayarını göremez, yardımcı fonksiyonlara API'den erişemez
     await expectErr(as(W, 'select * from profile_settings'), /permission denied/);
-    expect((await as(W, 'select my_access() a'))[0].a).toEqual({ can_create_match: false });
-    expect((await as(U2, 'select my_access() a'))[0].a).toEqual({ can_create_match: true });
+    expect((await as(W, 'select my_access() a'))[0].a).toEqual({ can_create_match: false, can_see_estate: false });
+    expect((await as(U2, 'select my_access() a'))[0].a).toEqual({ can_create_match: true, can_see_estate: true });
     const acc = await as(A, 'select * from admin_list_access()');
     expect(acc.find((r: any) => r.user_id === W)).toMatchObject({ visibility: 'none', notify: false });
 
@@ -427,6 +429,165 @@ d('veritabanı kuralları', () => {
     // yardımcı fonksiyonlar public şemada değil (API'den çağrılamaz)
     const pub = await admin.query(`select proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and proname in ('my_visibility','can_see_match','can_see_match_id')`);
     expect(pub.rows).toHaveLength(0);
+  });
+
+  it('ilk yarıyı elle bitirme ve geri alma', async () => {
+    const M9 = await createMatch(A, { AF: P['Okan'], AK: P['Caner'], BF: P['Burak'], BK: P['Tolga'] });
+    await as(U2, 'select start_match($1)', [M9]);
+    await advanceClock(M9, 170_000);
+    await expectErr(as(U5, 'select end_first_half($1)', [M9]), /sadece maçta oynayanlar/);
+    await as(U2, 'select end_first_half($1)', [M9]);
+    let m = await one('select half, half1_ms, half1_manual, clock_running, clock_remaining_ms from matches where id=$1', [M9]);
+    expect(m).toMatchObject({ half: 2, half1_manual: true, clock_running: false, clock_remaining_ms: 180000 });
+    expect(m.half1_ms).toBeGreaterThanOrEqual(170_000);
+    expect(m.half1_ms).toBeLessThan(172_000);
+    await expectErr(as(U2, 'select end_first_half($1)', [M9]), /zaten bitti/);
+    // geri al: kaldığı yerden devam
+    await as(U2, 'select reopen_first_half($1)', [M9]);
+    m = await one('select half, half1_ms, half1_manual, last_ball, clock_remaining_ms from matches where id=$1', [M9]);
+    expect(m).toMatchObject({ half: 1, half1_ms: null, half1_manual: false, last_ball: false });
+    expect(m.clock_remaining_ms).toBeGreaterThan(8_000);
+    // son topta beklerken bitirme → yarı süresi tam 3 dk
+    await as(U2, 'select set_clock($1, true)', [M9]);
+    await advanceClock(M9, 60_000);
+    await as(U2, 'select tick($1)', [M9]);
+    await as(U2, 'select end_first_half($1)', [M9]);
+    expect((await one('select half1_ms from matches where id=$1', [M9])).half1_ms).toBe(180000);
+    // ikinci yarı başlayınca geri dönülemez
+    await as(U2, 'select set_clock($1, true)', [M9]);
+    await expectErr(as(U2, 'select reopen_first_half($1)', [M9]), /başladıktan sonra/);
+    await as(A, 'select cancel_match($1)', [M9]);
+  });
+
+  it('emlak: alım, tek sahip, sınırlar, geliştirme, satış, maç başı kira ve sponsorluk', async () => {
+    await as(A, 'select admin_adjust_balance($1, 40000, $2)', [U5, 'test']);
+    await as(A, 'select admin_adjust_balance($1, 20000, $2)', [U4, 'test']);
+    const b0 = await bal(U5);
+    await as(U5, `select buy_property('cay_ocagi')`);
+    await as(U5, `select buy_property('mutfak')`);
+    await as(U5, `select buy_property('yemekhane')`); // mavi grup tamam
+    expect(await bal(U5)).toBeCloseTo(b0 - 8250, 2);
+    await expectErr(as(U4, `select buy_property('mutfak')`), /zaten bir sahibi/);
+    await as(U5, `select buy_property('otopark')`);
+    await expectErr(as(U5, `select buy_property('sigara')`), /En fazla 4/);
+    await as(U5, `select upgrade_property('cay_ocagi')`); // 1250
+    await as(U5, `select upgrade_property('cay_ocagi')`); // 1875
+    expect(await one(`select level, invested::float from property_owners where property_id='cay_ocagi'`)).toEqual({ level: 2, invested: 5625 });
+    await expectErr(as(U4, `select upgrade_property('cay_ocagi')`), /senin değil/);
+    // fakir kullanıcı alamaz
+    await expectErr(as(U3, `select buy_property('patron')`), /Yetersiz/);
+    // sponsorluk
+    await as(U4, 'select buy_sponsorship($1)', [P['Okan']]);
+    await expectErr(as(U5, 'select buy_sponsorship($1)', [P['Okan']]), /zaten bir sponsoru/);
+    // admin kira çarpanı
+    await expectErr(as(U2, 'select admin_set_rent_multiplier(2)'), /sadece admin/);
+    await as(A, 'select admin_set_rent_multiplier(1.5)');
+
+    // maç oynanır ve onaylanır → kiralar ve sponsor geliri
+    const M10 = await createMatch(A, { AF: P['Okan'], AK: P['Caner'], BF: P['Burak'], BK: P['Tolga'] });
+    await as(U2, 'select start_match($1)', [M10]);
+    await as(U2, 'select (record_goal($1,$2,$3,null)).id', [M10, randomUUID(), P['Okan']]);
+    await as(U2, 'select finish_early($1)', [M10]);
+    await as(U2, 'select submit_match($1)', [M10]);
+    const before5 = await bal(U5), before4 = await bal(U4);
+    await as(A, 'select approve_match($1,false,null)', [M10]);
+    const expected5 = rent(25, 2, true, 1.5) + rent(28, 0, true, 1.5) + rent(31, 0, true, 1.5) + rent(15, 0, false, 1.5);
+    expect(await bal(U5)).toBeCloseTo(before5 + expected5, 2);
+    const t5 = await one(`select amount::float a, note from transactions where user_id=$1 and kind='rent' and match_id=$2`, [U5, M10]);
+    expect(t5.note).toBe('Emlak kirası (4 mülk)');
+    // Tolga (U4) maçta Kırmızı'da oynadı ve kaybetti (10 ödül); sponsoru olduğu Okan kazandı → 60 × 1,5
+    expect(await bal(U4)).toBeCloseTo(before4 + 10 + 90, 2);
+    // satış: harcananın %70'i
+    const bs = await bal(U5);
+    await as(U5, `select sell_property('cay_ocagi')`);
+    expect(await bal(U5)).toBeCloseTo(bs + 5625 * 0.7, 2);
+    expect(await one(`select count(*)::int c from property_owners where property_id='cay_ocagi'`)).toEqual({ c: 0 });
+    // reddedilen maça kira yok
+    const M11 = await createMatch(A, { AF: P['Okan'], AK: P['Caner'], BF: P['Burak'], BK: P['Tolga'] });
+    await as(U2, 'select start_match($1)', [M11]);
+    await as(U2, 'select finish_early($1)', [M11]);
+    await as(A, 'select reject_match($1, null)', [M11]);
+    expect((await one(`select count(*)::int c from transactions where match_id=$1 and kind in ('rent','sponsor')`, [M11])).c).toBe(0);
+    // doğrudan yazma yok
+    await expectErr(as(U5, `insert into property_owners (property_id, user_id, invested) values ('patron', $1, 1)`, [U5]), /permission denied/);
+    await as(A, 'select admin_set_rent_multiplier(1)');
+  });
+
+  it('futbol bülteni: oran yazımı, kombine kupon, sonuçlandırma, erteleme', async () => {
+    const soon = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
+    const ev = (id: string, h: number, home: string, away: string, o: number[]) => ({
+      ...toEventRow({ id, sport_key: 'soccer_epl', commence_time: soon(h), home_team: home, away_team: away, bookmakers: [] }),
+      odds_home: o[0], odds_draw: o[1], odds_away: o[2], odds_over: o[3], odds_under: o[4], bookmakers: 3,
+    });
+    const rows = [ev('e1', 5, 'Arsenal', 'Chelsea', [1.85, 3.6, 4.2, 1.7, 2.1]), ev('e2', 6, 'Liverpool', 'Everton', [1.3, 5.5, 9.5, 1.45, 2.65]),
+      ev('e3', 7, 'Spurs', 'Leeds', [2.05, 3.4, 3.5, 1.9, 1.9])];
+    // kullanıcı oran yazamaz, servis yazar
+    await expectErr(as(U2, 'select svc_sports_upsert($1)', [JSON.stringify(rows)]), /permission denied/);
+    expect((await as('service', 'select svc_sports_upsert($1) n', [JSON.stringify(rows)]))[0].n).toBe(3);
+    expect(await as(U2, 'select count(*)::int c from sports_events')).toEqual([{ c: 3 }]);
+
+    const legs = (l: [string, PickCode, number][]) => JSON.stringify(l.map(([event_id, pick, odds]) => ({ event_id, pick, odds })));
+    // kurallar
+    await expectErr(as(U2, 'select place_sports_coupon(1, $1)', [legs([['e1', '1', 1.85]])]), /En az bahis/);
+    await expectErr(as(U2, 'select place_sports_coupon(10, $1)', [legs([])]), /en az bir maç/);
+    await expectErr(as(U2, 'select place_sports_coupon(10, $1)', [legs([['e1', '1', 1.85], ['e1', 'O', 1.7]])]), /bir kez/);
+    await expectErr(as(U2, 'select place_sports_coupon(10, $1)', [legs([['e1', '1', 1.9]])]), /Oranlar güncellendi/);
+    await expectErr(as(U2, 'select place_sports_coupon(999999, $1)', [legs([['e1', '1', 1.85]])]), /Yetersiz/);
+    expect(await one(`select count(*)::int c from sports_coupons`)).toEqual({ c: 0 }); // hatalı kupon iz bırakmaz
+
+    const b2 = await bal(U2);
+    const c1 = (await as(U2, 'select place_sports_coupon(10, $1) r', [legs([['e1', '1', 1.85], ['e2', 'O', 1.45], ['e3', 'X', 3.4]])]))[0].r;
+    expect(Number(c1.odds)).toBe(couponOdds([1.85, 1.45, 3.4]));
+    expect(await bal(U2)).toBeCloseTo(b2 - 10, 2);
+    const c2 = (await as(U3, 'select place_sports_coupon(20, $1) r', [legs([['e1', '2', 4.2]])]))[0].r;
+    const c3 = (await as(U4, 'select place_sports_coupon(7.5, $1) r', [legs([['e1', '1', 1.85], ['e3', 'U', 1.9]])]))[0].r;
+
+    // maç başladıktan sonra kupon yok, oran değişmez
+    await admin.query(`update sports_events set commence_time = now() - interval '3 hours' where id in ('e1','e2')`);
+    await expectErr(as(U5, 'select place_sports_coupon(5, $1)', [legs([['e1', '1', 1.85]])]), /başladı/);
+    await as('service', 'select svc_sports_upsert($1)', [JSON.stringify([{ ...rows[0], odds_home: 9 }])]);
+    expect(Number((await one(`select odds_home from sports_events where id='e1'`)).odds_home)).toBe(1.85);
+    expect((await as('service', 'select svc_sports_pending_leagues() l'))[0].l).toEqual(['soccer_epl']);
+
+    // e1 2-1 bitti, e2 1-1 (üst kaybetti); e3 henüz oynanmadı
+    await as('service', 'select svc_sports_results($1)', [JSON.stringify([{ id: 'e1', home_score: 2, away_score: 1 }, { id: 'e2', home_score: 1, away_score: 1 }])]);
+    const st = async (id: string) => one(`select status, payout::float p from sports_coupons where id=$1`, [id]);
+    expect(await st(c1.coupon_id)).toEqual({ status: 'lost', p: 0 }); // tek maç kuponu yakar
+    expect(await st(c2.coupon_id)).toEqual({ status: 'lost', p: 0 });
+    expect((await st(c3.coupon_id)).status).toBe('open');
+    // e3 ertelendi: 3 gün geçti → oran 1 sayılır, kalan maç kazandıysa kazanır
+    await admin.query(`update sports_events set commence_time = now() - interval '4 days' where id = 'e3'`);
+    const b4 = await bal(U4);
+    await as('service', 'select svc_sports_results($1)', ['[]']);
+    expect(await st(c3.coupon_id)).toEqual({ status: 'won', p: 13.88 }); // 7,5 × 1,85
+    expect(await bal(U4)).toBeCloseTo(b4 + 13.88, 2);
+    // ikinci çalıştırma çift ödeme yapmaz
+    await as('service', 'select svc_sports_results($1)', ['[]']);
+    expect(await bal(U4)).toBeCloseTo(b4 + 13.88, 2);
+
+    // tamamı ertelenen kupon iade edilir
+    await as('service', 'select svc_sports_upsert($1)', [JSON.stringify([ev('e4', 2, 'Milan', 'Inter', [2.5, 3.2, 2.8, 1.8, 2])])]);
+    const b5 = await bal(U5);
+    const c4 = (await as(U5, 'select place_sports_coupon(5, $1) r', [legs([['e4', '2', 2.8]])]))[0].r;
+    await admin.query(`update sports_events set commence_time = now() - interval '4 days' where id = 'e4'`);
+    await as('service', 'select svc_sports_results($1)', ['[]']);
+    expect(await st(c4.coupon_id)).toEqual({ status: 'void', p: 5 });
+    expect(await bal(U5)).toBeCloseTo(b5, 2);
+
+    // TS ve SQL sonuç kuralı birebir aynı
+    for (const pick of ['1', 'X', '2', 'O', 'U'] as PickCode[])
+      for (let h = 0; h <= 4; h++)
+        for (let a = 0; a <= 4; a++) {
+          const r = (await one('select sports_pick_result($1,$2,$3) r', [pick, h, a])).r;
+          expect(r).toBe(pickResult(pick, h, a));
+        }
+    // tam çarpım: 12 maçlık kupon kayma yapmaz
+    const many = [1.11, 1.23, 1.37, 1.49, 1.51, 1.67, 1.73, 1.89, 1.91, 2.03, 1.07, 1.19];
+    expect(Number((await one('select round(mul(x), 2) r from unnest($1::numeric[]) x', [many])).r)).toBe(couponOdds(many));
+    // admin lig seçimi
+    await expectErr(as(U2, `select admin_set_sports_leagues('{soccer_epl}')`), /sadece admin/);
+    await as(A, `select admin_set_sports_leagues('{soccer_epl,soccer_turkey_super_league}')`);
+    expect((await one(`select value from app_settings where key='sports_leagues'`)).value).toEqual(['soccer_epl', 'soccer_turkey_super_league']);
   });
 
   it('sıralama tablosu', async () => {

@@ -671,6 +671,24 @@ function ControlPad({
           </motion.p>
         )}
       </AnimatePresence>
+      {match.half === 1 && (
+        <Button
+          variant={lastBall ? 'brass' : 'ghost'}
+          className="w-full"
+          onClick={async () => {
+            if (!(await confirm('İlk yarı bitirilsin mi?', 'Taraflar değişir ve ikinci yarı saati 3:00 olarak hazırlanır. İkinci yarı başlamadan geri alabilirsin.', 'İlk yarıyı bitir'))) return;
+            await act('end_first_half', {});
+            toast('İlk yarı bitti. Taraf değiştirin, hazır olunca saati başlatın.', 'info');
+          }}
+        >
+          İlk yarıyı bitir
+        </Button>
+      )}
+      {match.half === 2 && match.half1_manual && notStarted && (
+        <Button variant="quiet" className="w-full" onClick={() => act('reopen_first_half', {})}>
+          Yanlışlıkla bitti, ilk yarıya geri dön
+        </Button>
+      )}
       {!match.clock_running && !lastBall && <p className="text-center text-xs text-dim">Gol girmek için saati başlatın.</p>}
     </div>
   );

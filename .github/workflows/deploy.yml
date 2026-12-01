@@ -84,6 +84,13 @@ jobs:
           if [ -z "$FSA" ]; then echo "::warning::FIREBASE_SERVICE_ACCOUNT yok; Android bildirimleri gönderilemez."; exit 0; fi
           COMPACT=$(echo "$FSA" | jq -c . ) || { echo "::error::FIREBASE_SERVICE_ACCOUNT geçerli bir JSON değil"; exit 1; }
           supabase secrets set --project-ref "$REF" --yes FIREBASE_SERVICE_ACCOUNT="$COMPACT"
+      - name: Futbol oran servisi anahtarını sunucuya aktar
+        if: steps.check.outputs.configured == 'true'
+        env:
+          ODDS: ${{ secrets.ODDS_API_KEY }}
+        run: |
+          if [ -z "$ODDS" ]; then echo "::warning::ODDS_API_KEY yok; Futbol bülteni boş kalır."; exit 0; fi
+          supabase secrets set --project-ref "$REF" --yes ODDS_API_KEY="$ODDS"
 
   android:
     name: APK

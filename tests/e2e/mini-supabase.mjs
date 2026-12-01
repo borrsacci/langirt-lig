@@ -118,6 +118,10 @@ function filters(table, q, params, alias = 't') {
     if (v.startsWith('eq.')) { params.push(v.slice(3)); where.push(`${col}::text = $${params.length}`); }
     else if (v.startsWith('neq.')) { params.push(v.slice(4)); where.push(`${col}::text <> $${params.length}`); }
     else if (v === 'is.null') where.push(`${col} is null`);
+    else if (/^(gt|gte|lt|lte)\./.test(v)) {
+      const [op, val] = [v.slice(0, v.indexOf('.')), v.slice(v.indexOf('.') + 1)];
+      params.push(val); where.push(`${col} ${{ gt: '>', gte: '>=', lt: '<', lte: '<=' }[op]} $${params.length}`);
+    }
     else if (v.startsWith('in.(')) {
       const vals = v.slice(4, -1).split(',').map((x) => x.replace(/^"|"$/g, ''));
       params.push(vals); where.push(`${col}::text = any($${params.length})`);

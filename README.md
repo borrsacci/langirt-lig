@@ -9,7 +9,10 @@ Ofis langırt ligi: kura, canlı maç kaydı, istatistikler ve coin ile iddia. A
 - **Bahis**: Kadro kesinleşince ("Oranları çıkar, bahsi aç") oranlar sunucuda hesaplanır ve sabitlenir. "Maçı başlat" ile bahisler kapanır. Her yeni hesap admin onayıyla 1000 coin alır. En az bahis 2 coin. Maçta oynayanlar kendi maçlarında sadece kendi lehlerine, beraberliğe ve rakibin golüne (rakip oyuncu veya rakip takım) alt bahis yapabilir; rakibe üst oynanamaz.
 - **Pazarlar**: Maç sonucu (1-X-2), çifte şans, ilk yarı sonucu, ikinci yarı sonucu, ilk yarı / maç sonucu (İY/MS), toplam gol alt/üst, takım gol sayısı alt/üst, ilk yarı alt/üst, karşılıklı gol, oyuncu gol atar, oyuncu gol sayısı alt/üst, ilk golü atan. Aynı maça istenen sayıda kupon yapılabilir.
 - **Maç ödülü**: Onaylanan her maçta oynayan 4 kişiye 10 coin verilir. Beraberlikte herkese 15 coin daha, galibiyette kazanan iki oyuncuya 20 coin daha (toplam 30). Reddedilen veya iptal edilen maçta ödül verilmez.
-- **Şeffaflık**: Maç başladıktan sonra herkesin kuponları **Kuponlar → Herkes** bölümünde görünür. **Sıralama**'da bir kişiye dokunulunca onun tüm kuponları ve net kâr/zararı açılır.
+- **Şeffaflık**: Maç başladıktan sonra herkesin kuponları **Kuponlar → Herkes** bölümünde görünür. **Lig → Sıralama**'da bir kişiye dokunulunca onun tüm kuponları ve net kâr/zararı açılır.
+- **İlk yarıyı bitir**: Son top golü düdükle aynı anda girilirse saat tekrar son topa düşebilir. Bu durumda maçı yöneten kişi **İlk yarıyı bitir** ile yarıyı elle kapatır. İkinci yarı başlamadan **Yanlışlıkla bitti, ilk yarıya geri dön** ile geri alınabilir.
+- **Emlak**: Coinlerle ofisin yerleri (Otopark'tan Patron Odası'na, 1.500–12.500 coin) satın alınır. Admin bir maçı onayladığında her mülk sahibine kira ödenir; maçta oynamak gerekmez. Bir renk grubunun tamamı aynı kişideyse kiralar ×1,5. Mülk üç kez geliştirilebilir (kira ×1,6 / ×2,3 / ×3,2). Bankaya satış harcananın %70'ini geri verir. Kişi başı en fazla 4 mülk. Ayrıca bir oyuncuya 3.000 coin'e sponsor olunur: o oyuncu her kazandığında 60, berabere kaldığında 20 coin gelir (kişi başı en fazla 2). Admin, **Kullanıcılar** bölümündeki **kira çarpanı** ile tüm emlak gelirini artırıp azaltabilir veya durdurabilir.
+- **Futbol**: Gerçek maçlar (varsayılan: Süper Lig, Premier Lig, La Liga, Serie A, Bundesliga) ve bahis sitelerinin ortalama oranları: maç sonucu 1-X-2 ve 2,5 alt/üst. Tek maç veya 12 maça kadar kombine kupon yapılır; kupon, maçların hepsi tutarsa kazanır. Ertelenen maç (3 gün içinde sonuç yoksa) oran 1 sayılır. Sonuçlar maç bittikten birkaç saat içinde kendiliğinden işlenir.
 
 ### Oranlar nasıl hesaplanır
 
@@ -43,6 +46,7 @@ Repo sayfasında **Settings → Secrets and variables → Actions → New reposi
 | `SUPABASE_ACCESS_TOKEN` | 1.5'teki erişim anahtarı |
 | `SUPABASE_PROJECT_REF` | 1.4'teki proje kimliği |
 | `SUPABASE_DB_PASSWORD` | 1.2'deki veritabanı şifresi |
+| `ODDS_API_KEY` | (İsteğe bağlı, Futbol sekmesi için) [the-odds-api.com](https://the-odds-api.com) ücretsiz paket anahtarı |
 
 Sonra **Actions → Yayınla → Run workflow** ile çalıştırın; sonraki her `main` gönderiminde de kendiliğinden çalışır. Sırasıyla şunlar yapılır:
 
@@ -89,6 +93,10 @@ Kurulum için [Firebase](https://console.firebase.google.com)'de proje açılır
 
 Kural sunucuda uygulanır; uygulama kurcalansa da veri görünmez. Kişi kendi ayarını göremez. Kısıtlı biri bir maçta oynarsa o maçı görür. Yeni hesap onaylanırken de seviye seçilebilir.
 
+### Futbol bülteni
+
+Oranlar [The Odds API](https://the-odds-api.com) ücretsiz paketinden gelir (ayda 500 kredi). Anahtar `ODDS_API_KEY` adıyla GitHub secret olarak eklenir; yayınlama sırasında sunucuya aktarılır. Ayrı bir zamanlayıcı yoktur: biri Futbol sekmesini açtığında sunucu, son güncellemeden 20 saat geçmişse oranları yeniler, sonucu bekleyen kupon varsa skorları çeker (lig başına en fazla 3 saatte bir). Her lig günde 2 kredi, skor sorgusu 2 kredi harcar; 5 lig ayı rahat çıkarır. Admin, Futbol sekmesinin altında kalan krediyi görür, **Şimdi yenile** der ve ligleri seçer. Kredi 30'un altına inince oranlar yenilenmez, sadece kuponlar sonuçlandırılır.
+
 ## Bilinmesi gerekenler
 
 - **Ücretsiz plan**: Supabase ücretsiz projesi 7 gün hiç kullanılmazsa uykuya geçer. Uyanması için Supabase panelinden **Restore** demek yeterlidir; veriler kaybolmaz.
@@ -113,5 +121,6 @@ Klasör yapısı:
 - `supabase/functions/_shared`: Oyun mantığı, model, oranlar ve bahis kuralları. Hem uygulama hem sunucu aynı kodu kullanır.
 - `supabase/migrations`: Veritabanı, güvenlik kuralları ve tüm para işlemleri (SQL).
 - `supabase/functions/create-match`: Oranları hesaplayıp maçı açan sunucu fonksiyonu.
+- `supabase/functions/sports-sync`: Futbol bültenini ve skorları çeken, kuponları sonuçlandıran sunucu fonksiyonu.
 - `src`: Mobil arayüz (React).
 - `tests`: Model simülasyon testleri, veritabanı kural testleri ve uçtan uca arayüz testleri (`tests/e2e`).

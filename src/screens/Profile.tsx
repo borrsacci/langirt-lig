@@ -17,6 +17,10 @@ const KIND: Record<Transaction['kind'], string> = {
   refund: 'İade',
   admin: 'Admin',
   reward: 'Maç ödülü',
+  property: 'Emlak',
+  rent: 'Emlak kirası',
+  sponsor: 'Sponsorluk',
+  sports: 'Futbol kuponu',
 };
 
 export function ProfileScreen() {
