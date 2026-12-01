@@ -56,6 +56,15 @@ const fixBet = (b: any): Bet => {
   return x;
 };
 
+/** Kombine kuponların seçimlerini tek sorguda ekler */
+async function withLegs(bets: Bet[]): Promise<Bet[]> {
+  const ids = [...new Set(bets.flatMap((b) => b.legs ?? []))];
+  if (!ids.length) return bets;
+  const { data } = await supabase.from('selections').select('*, market:markets(*)').in('id', ids);
+  const map = new Map((data ?? []).map((s: any) => [s.id, num(s, ['odds', 'prob'])]));
+  return bets.map((b) => (b.legs ? { ...b, legSels: b.legs.map((id) => map.get(id)).filter(Boolean) } : b));
+}
+
 const fixEvent = (e: any): SportsEvent => num(e, ['odds_home', 'odds_draw', 'odds_away', 'odds_over', 'odds_under']);
 
 let channel: RealtimeChannel | null = null;
@@ -195,7 +204,7 @@ export const useStore = create<State>((set, get) => {
         .eq('user_id', uid)
         .order('created_at', { ascending: false })
         .limit(300);
-      if (data) set({ myBets: data.map(fixBet) });
+      if (data) set({ myBets: await withLegs(data.map(fixBet)) });
     },
     allBets: async () => {
       const { data } = await supabase
@@ -204,7 +213,7 @@ export const useStore = create<State>((set, get) => {
         .neq('status', 'cancelled')
         .order('created_at', { ascending: false })
         .limit(500);
-      if (data) set({ allBets: data.map(fixBet) });
+      if (data) set({ allBets: await withLegs(data.map(fixBet)) });
     },
     queue: async () => {
       const { data } = await supabase.from('matches').select('*').in('status', ['review', 'pending']).order('created_at');

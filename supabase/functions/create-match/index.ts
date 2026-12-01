@@ -3,9 +3,10 @@
 // Oranlar sadece burada, sunucuda hesaplanır; uygulama oran gönderemez.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { cors, HttpError, isUuid, json } from '../_shared/http.ts';
-import { fitForLineup, roleImpact, type MatchRecord } from '../_shared/model.ts';
+import { encodeDraws } from '../_shared/combo.ts';
+import { fitForLineup, roleImpact, slotRates, type MatchRecord } from '../_shared/model.ts';
 import { notifyOpen } from '../_shared/notify.ts';
-import { priceMatch } from '../_shared/pricing.ts';
+import { predictiveDraws, priceMatch } from '../_shared/pricing.ts';
 import type { Lineup } from '../_shared/types.ts';
 
 const URL = Deno.env.get('SUPABASE_URL')!;
@@ -67,6 +68,10 @@ Deno.serve(async (req) => {
       p_model: snapshot,
     });
     if (ce) throw new HttpError(400, ce.message);
+    // kombine kupon için model örnekleri (yazılamazsa maç yine açılır; sadece kombine olmaz)
+    const draws = predictiveDraws(model, l, 2000) ?? [slotRates(model, l)];
+    const { error: se } = await svc.from('match_sims').insert({ match_id: matchId, draws: encodeDraws(draws) });
+    if (se) console.error('match_sims', se.message);
     // Bildirim hatası maçın açılmasını engellemesin
     const notified = await notifyOpen(svc, matchId as string).catch((e) => {
       console.error('bildirim', e);

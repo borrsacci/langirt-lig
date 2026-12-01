@@ -189,7 +189,8 @@ async function rpcCall(claims, fn, args) {
   names.forEach((nm, i) => {
     if (!(nm in args)) return;
     const v = args[nm];
-    params.push(v !== null && typeof v === 'object' ? JSON.stringify(v) : v);
+    // PostgREST gibi: dizi parametreye (uuid[] vb.) JSON dizisi dizi olarak gider
+    params.push(Array.isArray(v) && meta.types[i].endsWith('[]') ? v : v !== null && typeof v === 'object' ? JSON.stringify(v) : v);
     parts.push(`${ident(nm)} := $${params.length}::${meta.types[i]}`);
   });
   const call = `public.${ident(fn)}(${parts.join(', ')})`;

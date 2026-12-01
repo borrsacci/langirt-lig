@@ -103,6 +103,9 @@ export interface Bet {
   created_at: string;
   settled_at: string | null;
   selection?: Selection & { market?: Market };
+  /** kombine kuponun tüm seçimleri (tekli kuponda null) */
+  legs?: string[] | null;
+  legSels?: Selection[];
   match?: MatchRow;
 }
 

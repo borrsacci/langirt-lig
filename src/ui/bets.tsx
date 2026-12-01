@@ -1,8 +1,20 @@
 import { ruleText } from '../../supabase/functions/_shared/settle.ts';
 import { betNet, betWin, coin, odds, signed, when } from '../lib/format';
 import { useStore, usePlayerName } from '../lib/store';
-import type { Bet } from '../lib/types';
+import type { Bet, Selection } from '../lib/types';
 import { Card, Sheet, cn } from './kit';
+
+/** Kuponun başlığı: tekli seçim ya da kombinedeki seçimler */
+export function betTitle(b: Bet, name: (id: string) => string): string {
+  if (b.legs?.length) return b.legSels?.length ? b.legSels.map((s) => ruleText(s.rule, name)).join(' + ') : `${b.legs.length} seçimli kombine`;
+  return b.selection ? ruleText(b.selection.rule, name) : '—';
+}
+export const betSubtitle = (b: Bet) => (b.legs?.length ? `Kombine · ${b.legs.length} seçim` : b.selection?.market?.title);
+
+/** Kuponun seçimlerini (kombinede hepsini) bellekteki seçeneklerden bağlar */
+export function withSels(b: Bet, sels: Selection[]): Bet {
+  return { ...b, selection: sels.find((s) => s.id === b.selection_id), legSels: b.legs?.map((id) => sels.find((s) => s.id === id)).filter((x): x is Selection => !!x) };
+}
 
 export const STATUS: Record<Bet['status'], [string, string]> = {
   open: ['Bekliyor', 'bg-felt-2 text-chrome'],
@@ -31,8 +43,8 @@ export function BetCard({ b, showUser }: { b: Bet; showUser?: boolean }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           {showUser && <div className="text-sm font-semibold text-brass">{profiles.find((p) => p.id === b.user_id)?.display_name ?? '?'}</div>}
-          <div className="truncate font-semibold">{b.selection ? ruleText(b.selection.rule, name) : '—'}</div>
-          <div className="truncate text-xs text-dim">{b.selection?.market?.title}</div>
+          <div className={cn('font-semibold', b.legs ? 'line-clamp-3' : 'truncate')}>{betTitle(b, name)}</div>
+          <div className="truncate text-xs text-dim">{betSubtitle(b)}</div>
         </div>
         <span className={cn('shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold', cls)}>{label}</span>
       </div>
@@ -116,7 +128,7 @@ export function AllBetsByMatch() {
                       const net = betNet(b);
                       return (
                         <div key={b.id} className="flex items-center justify-between gap-2 py-0.5 text-sm">
-                          <span className="min-w-0 truncate text-chrome">{b.selection ? ruleText(b.selection.rule, name) : '—'}</span>
+                          <span className="min-w-0 truncate text-chrome">{betTitle(b, name)}</span>
                           <span className="shrink-0 text-dim num">
                             {coin(b.stake)} × {odds(b.odds)}{' '}
                             <span className={cn('font-semibold', net === null ? 'text-chrome' : net > 0 ? 'text-win' : net < 0 ? 'text-loss' : 'text-chrome')}>

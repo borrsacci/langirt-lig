@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase';
 import { useStore, usePlayerName } from '../lib/store';
 import type { Bet, Market, MatchEvent, MatchRow, Selection } from '../lib/types';
 import { Button, Card, Section, Sheet, Spinner, cn, confirm, toast } from '../ui/kit';
+import { withSels } from '../ui/bets';
 import { BetRow, EventFeed, ProbBar, Scoreboard, roleName } from '../ui/match';
 
 const STATUS: Record<string, string> = {
@@ -148,7 +149,7 @@ export function MatchDetail({ matchId, onClose, admin }: { matchId: string | nul
                 {d.bets
                   .filter((b) => b.status !== 'cancelled')
                   .map((b) => (
-                    <BetRow key={b.id} bet={{ ...b, selection: d.selections.find((s) => s.id === b.selection_id) }} showUser />
+                    <BetRow key={b.id} bet={withSels(b, d.selections)} showUser />
                   ))}
               </Card>
             </Section>

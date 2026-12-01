@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { deriveFacts, lineupAfter, liveEvents } from '../../supabase/functions/_shared/game.ts';
-import { ruleText } from '../../supabase/functions/_shared/settle.ts';
+import { betTitle } from './bets';
 import { HALF_MS, type Lineup, type Team } from '../../supabase/functions/_shared/types.ts';
 import { betWin, clock, coin, odds as fmtOdds, pct, when } from '../lib/format';
 import { useStore, usePlayerName } from '../lib/store';
@@ -180,15 +180,15 @@ const statusText: Record<Bet['status'], string> = { open: 'Bekliyor', won: 'Kaza
 export function BetRow({ bet, live, showUser }: { bet: Bet; live?: 'won' | 'lost' | 'void' | null; showUser?: boolean }) {
   const name = usePlayerName();
   const profiles = useStore((s) => s.profiles);
-  const sel = bet.selection;
-  const label = sel ? ruleText(sel.rule, name) : 'Seçim';
+  const label = betTitle(bet, name);
   const win = betWin(bet);
   return (
     <div className="flex items-center gap-3 py-3">
       <div className="min-w-0 flex-1">
         {showUser && <div className="text-xs font-semibold text-chrome">{profiles.find((p) => p.id === bet.user_id)?.display_name ?? '?'}</div>}
-        <div className="truncate font-semibold">{label}</div>
+        <div className={cn('font-semibold', bet.legs ? 'line-clamp-2' : 'truncate')}>{label}</div>
         <div className="text-xs text-dim num">
+          {bet.legs ? 'Kombine · ' : ''}
           {coin(bet.stake)} × {fmtOdds(bet.odds)} {bet.status === 'open' ? `→ ${coin(win)}` : ''}
         </div>
       </div>

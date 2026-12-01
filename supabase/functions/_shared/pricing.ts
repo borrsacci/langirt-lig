@@ -241,7 +241,7 @@ function symSqrt(C: number[][]): number[][] {
  * Nokta kümesi z, −z, Πz, −Πz şeklinde (Π: takımların yer değiştirmesi) kurulur. Bu,
  * geçerli bir örneklemdir ve iki takım modelde birebir simetrikse oranları da tam eşit çıkar.
  */
-function predictiveDraws(p: ModelParams, l: Lineup, count: number): Record<Slot, number>[] | null {
+export function predictiveDraws(p: ModelParams, l: Lineup, count: number): Record<Slot, number>[] | null {
   const pred = slotPredictive(p, l);
   if (!pred) return null;
   const S = symSqrt(pred.cov);

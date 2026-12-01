@@ -3,16 +3,17 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { drawTeams } from '../../supabase/functions/_shared/draw.ts';
 import { deriveFacts, hasSwapped, lineupAfter, liveEvents } from '../../supabase/functions/_shared/game.ts';
-import { settleRule } from '../../supabase/functions/_shared/settle.ts';
+import { ruleText, settleRule } from '../../supabase/functions/_shared/settle.ts';
 import { HALF_MS, type Lineup, MIN_STAKE, type Team, initialLineup } from '../../supabase/functions/_shared/types.ts';
 import { invoke, rpc } from '../lib/api';
 import { coin, odds as fmtOdds, payout, pct } from '../lib/format';
 import { keepAwake, onResume, thump, whistle } from '../lib/native';
 import { pairCounts } from '../lib/stats';
 import { useStore, usePlayerName } from '../lib/store';
-import type { MatchEvent, MatchRow, Selection } from '../lib/types';
-import { Button, Card, Coin, Empty, Section, Sheet, TeamDot, cn, confirm, inputCls, toast } from '../ui/kit';
+import type { Bet, MatchEvent, MatchRow, Selection } from '../lib/types';
+import { Button, Card, Coin, Empty, Section, Segmented, Sheet, TeamDot, cn, confirm, inputCls, toast } from '../ui/kit';
 import { PushPrompt } from '../ui/notifications';
+import { withSels } from '../ui/bets';
 import { BetRow, EventFeed, ProbBar, Scoreboard, TeamLine, roleName, teamName, useRemaining } from '../ui/match';
 
 export function MatchScreen() {
@@ -280,7 +281,7 @@ function OpenView({ match }: { match: MatchRow }) {
             {bets.map((b) => (
               <div key={b.id} className="flex items-center gap-2">
                 <div className="flex-1">
-                  <BetRow bet={{ ...b, selection: markets.flatMap((m) => m.selections).find((s) => s.id === b.selection_id) }} />
+                  <BetRow bet={withSels(b, markets.flatMap((m) => m.selections))} />
                 </div>
                 <Button
                   size="sm"
@@ -358,8 +359,17 @@ function Bulletin({ match }: { match: MatchRow }) {
   const markets = useStore((s) => s.markets);
   const me = useStore((s) => s.me)!;
   const [slip, setSlip] = useState<{ sel: Selection; title: string } | null>(null);
+  const [mode, setMode] = useState<'single' | 'combo'>('single');
+  const [legs, setLegs] = useState<{ sel: Selection; title: string; market: string }[]>([]);
+  const [comboOpen, setComboOpen] = useState(false);
   const inMatch = !!me.player_id && [match.a_f, match.a_k, match.b_f, match.b_k].includes(me.player_id);
   if (!markets.length) return <Empty title="Oranlar yükleniyor" />;
+  const toggleLeg = (sel: Selection, title: string, market: string) => {
+    const cur = legs.find((l) => l.market === market);
+    if (cur?.sel.id === sel.id) return setLegs(legs.filter((l) => l.market !== market));
+    if (!cur && legs.length >= 6) return toast('Kombinede en fazla 6 seçim olabilir', 'error');
+    setLegs(cur ? legs.map((l) => (l.market === market ? { sel, title, market } : l)) : [...legs, { sel, title, market }]);
+  };
   const groups: [string, (code: string) => boolean][] = [
     ['Maç', (c) => ['ms', 'dc', 'ht', 'h2', 'htft'].includes(c)],
     ['Goller', (c) => c.startsWith('ou_') || c.startsWith('htou_') || c.startsWith('tg_') || c === 'btts'],
@@ -367,6 +377,16 @@ function Bulletin({ match }: { match: MatchRow }) {
   ];
   return (
     <>
+      <Segmented
+        value={mode}
+        onChange={(v) => setMode(v)}
+        items={[['single', 'Tekli kupon'], ['combo', `Kombine${legs.length ? ` (${legs.length})` : ''}`]]}
+      />
+      {mode === 'combo' && (
+        <p className="px-1 text-sm leading-relaxed text-dim">
+          Aynı maçtan farklı bahis türlerinden 2–6 seçim ekle; hepsi tutarsa kazanır. Seçimler birbirine bağlı olduğundan oran, tekli oranların çarpımı değil, birlikte olma olasılığından hesaplanır.
+        </p>
+      )}
       {inMatch && (
         <p className="flex items-start gap-2 rounded-xl bg-felt px-3.5 py-3 text-sm text-chrome">
           <Lock size={16} className="mt-0.5 shrink-0" />
@@ -383,15 +403,19 @@ function Bulletin({ match }: { match: MatchRow }) {
                   {m.selections.map((s) => {
                     const locked = inMatch && !s.allowed_players.includes(me.player_id!);
                     const closed = s.odds === null;
+                    const on = mode === 'combo' && legs.some((l) => l.sel.id === s.id);
                     return (
                       <button
                         key={s.id}
                         disabled={locked || closed}
-                        onClick={() => setSlip({ sel: s, title: m.title })}
-                        className="flex h-14 flex-col items-center justify-center rounded-xl bg-pitch px-2 active:bg-felt-2 disabled:opacity-40"
+                        onClick={() => (mode === 'combo' ? toggleLeg(s, m.title, m.id) : setSlip({ sel: s, title: m.title }))}
+                        className={cn(
+                          'flex h-14 flex-col items-center justify-center rounded-xl px-2 disabled:opacity-40',
+                          on ? 'bg-brass' : 'bg-pitch active:bg-felt-2',
+                        )}
                       >
-                        <span className="line-clamp-1 text-xs text-chrome">{s.label}</span>
-                        <span className="font-display text-xl font-bold text-brass num">
+                        <span className={cn('line-clamp-1 text-xs', on ? 'text-pitch/75' : 'text-chrome')}>{s.label}</span>
+                        <span className={cn('font-display text-xl font-bold num', on ? 'text-pitch' : 'text-brass')}>
                           {closed ? '—' : locked ? <Lock size={15} className="mt-0.5 text-dim" /> : fmtOdds(s.odds!)}
                         </span>
                       </button>
@@ -404,7 +428,131 @@ function Bulletin({ match }: { match: MatchRow }) {
         </Section>
       ))}
       <BetSlip slip={slip} onClose={() => setSlip(null)} />
+      {mode === 'combo' && legs.length > 0 && (
+        <div className="sticky bottom-3 z-10">
+          <button
+            onClick={() => setComboOpen(true)}
+            className="flex w-full items-center justify-between rounded-2xl bg-brass px-4 py-3.5 text-pitch shadow-lg shadow-black/40"
+          >
+            <span className="font-semibold">{legs.length} seçim · Kombineyi aç</span>
+            <span className="text-sm font-semibold">{legs.length < 2 ? 'en az 2 seçim' : 'oranı gör'}</span>
+          </button>
+        </div>
+      )}
+      <ComboSlip
+        match={match}
+        open={comboOpen && legs.length > 0}
+        legs={legs}
+        onRemove={(id) => setLegs(legs.filter((l) => l.sel.id !== id))}
+        onClose={() => setComboOpen(false)}
+        onPlaced={() => {
+          setLegs([]);
+          setComboOpen(false);
+        }}
+      />
     </>
+  );
+}
+
+function ComboSlip({
+  match, open, legs, onRemove, onClose, onPlaced,
+}: {
+  match: MatchRow;
+  open: boolean;
+  legs: { sel: Selection; title: string }[];
+  onRemove: (id: string) => void;
+  onClose: () => void;
+  onPlaced: () => void;
+}) {
+  const me = useStore((s) => s.me)!;
+  const refresh = useStore((s) => s.refresh);
+  const name = usePlayerName();
+  const [raw, setRaw] = useState('');
+  const [err, setErr] = useState('');
+  const [q, setQ] = useState<{ key: string; odds: number | null; reason?: string } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const ids = legs.map((l) => l.sel.id);
+  const key = [...ids].sort().join(',');
+  useEffect(() => {
+    if (!open || ids.length < 2 || q?.key === key) return;
+    let alive = true;
+    setLoading(true);
+    setErr('');
+    invoke<{ odds: number | null; reason?: string }>('combo-quote', { match_id: match.id, selection_ids: ids })
+      .then((r) => alive && setQ({ key, odds: r.odds, reason: r.reason }))
+      .catch((e) => alive && (setQ(null), setErr(e instanceof Error ? e.message : String(e))))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [open, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const odds = q?.key === key ? q.odds : null;
+  const product = legs.reduce((t, l) => t * (l.sel.odds ?? 1), 1);
+  const parsed = Number(raw.replace(',', '.'));
+  const stake = Math.round(parsed * 100) / 100;
+  const valid = ids.length >= 2 && odds !== null && raw !== '' && Number.isFinite(parsed) && stake >= MIN_STAKE && stake <= me.balance && Math.abs(parsed - stake) < 1e-9;
+  return (
+    <Sheet open={open} onClose={onClose} title="Kombine kupon">
+      <div className="space-y-4">
+        <div className="divide-y divide-line/50 rounded-2xl bg-pitch">
+          {legs.map((l) => (
+            <div key={l.sel.id} className="flex items-center gap-3 px-3.5 py-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-semibold">{ruleText(l.sel.rule, name)}</div>
+                <div className="truncate text-xs text-dim">{l.title} · tekli {fmtOdds(l.sel.odds!)}</div>
+              </div>
+              <button onClick={() => onRemove(l.sel.id)} className="-mr-1 px-2 py-1 text-sm font-semibold text-dim active:text-loss">
+                Çıkar
+              </button>
+            </div>
+          ))}
+        </div>
+        {ids.length < 2 ? (
+          <p className="text-sm text-dim">Kombine için en az bir seçim daha ekle.</p>
+        ) : loading ? (
+          <p className="text-sm text-dim">Oran hesaplanıyor…</p>
+        ) : odds === null ? (
+          <p className="rounded-xl bg-loss/15 px-3.5 py-3 text-sm text-loss">{q?.reason || err || 'Oran alınamadı'}</p>
+        ) : (
+          <div className="flex items-end justify-between rounded-xl bg-pitch px-4 py-3">
+            <div>
+              <div className="text-sm text-chrome">Kombine oranı</div>
+              <div className="text-xs text-dim num">Tekli oranların çarpımı {fmtOdds(Math.floor(product * 100) / 100)}</div>
+            </div>
+            <div className="font-display text-3xl font-bold text-brass num">{fmtOdds(odds)}</div>
+          </div>
+        )}
+        <input inputMode="decimal" className={cn(inputCls, 'h-14 font-display text-2xl font-bold')} placeholder="Tutar" value={raw} onChange={(e) => setRaw(e.target.value.replace(/[^0-9.,]/g, ''))} />
+        <div className="flex items-center justify-between rounded-xl bg-pitch px-4 py-3">
+          <span className="text-chrome">Hepsi tutarsa</span>
+          <Coin value={valid ? coin(payout(stake, odds!)) : '—'} className="text-xl text-brass" />
+        </div>
+        {err && odds !== null && <p className="rounded-xl bg-loss/15 px-3.5 py-3 text-sm text-loss">{err}</p>}
+        <Button
+          variant="brass"
+          size="lg"
+          className="w-full"
+          disabled={!valid}
+          onClick={async () => {
+            setErr('');
+            try {
+              await rpc('place_combo', { p_match: match.id, p_legs: ids, p_stake: stake, p_odds: odds });
+              await refresh('me', 'matchBets', 'myBets');
+              thump();
+              toast(`Kombine alındı: ${coin(stake)} × ${fmtOdds(odds!)}`);
+              setRaw('');
+              onPlaced();
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : String(e));
+              setQ(null);
+            }
+          }}
+        >
+          Kombineyi onayla
+        </Button>
+        <p className="text-xs text-dim">Bir seçim kaybederse kupon kaybeder. Hiç kaybeden yokken bir seçim iade olursa kuponun tamamı iade edilir.</p>
+      </div>
+    </Sheet>
   );
 }
 
@@ -701,7 +849,12 @@ function LiveBets({ match, events }: { match: MatchRow; events: MatchEvent[] }) 
   const [all, setAll] = useState(false);
   const selById = useMemo(() => new Map(markets.flatMap((m) => m.selections).map((s) => [s.id, s])), [markets]);
   const facts = deriveFacts(events);
-  const list = (all ? bets : bets.filter((b) => b.user_id === me.id)).map((b) => ({ ...b, selection: selById.get(b.selection_id) }));
+  const list = (all ? bets : bets.filter((b) => b.user_id === me.id)).map((b) => withSels(b, [...selById.values()]));
+  const liveRes = (b: Bet) => {
+    const rules = (b.legSels?.length ? b.legSels : b.selection ? [b.selection] : []).map((s) => settleRule(s.rule, facts));
+    if (!rules.length) return null;
+    return rules.includes('lost') ? 'lost' : rules.includes('void') ? 'void' : 'won';
+  };
   if (!bets.length) return null;
   return (
     <Section
@@ -715,7 +868,7 @@ function LiveBets({ match, events }: { match: MatchRow; events: MatchEvent[] }) 
       <Card className="divide-y divide-line/50 py-0">
         {list.length === 0 && <p className="py-4 text-center text-sm text-dim">Bu maça kuponun yok.</p>}
         {list.map((b) => (
-          <BetRow key={b.id} bet={b} showUser={all} live={b.selection && match.status === 'live' ? settleRule(b.selection.rule, facts) : null} />
+          <BetRow key={b.id} bet={b} showUser={all} live={match.status === 'live' ? liveRes(b) : null} />
         ))}
       </Card>
     </Section>

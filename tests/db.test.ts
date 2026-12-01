@@ -724,6 +724,61 @@ d('veritabanı kuralları', () => {
     expect(bad.rows).toEqual([]);
   });
 
+  it('kombine kupon: teklifle açılır, kurallar, sonuçlanma', async () => {
+    const M = await createMatch(A, { AF: P['Okan'], AK: P['Caner'], BF: P['Burak'], BK: P['Tolga'] });
+    const ouCode = (await one(`select code from markets where match_id=$1 and code like 'ou\_%' order by code limit 1`, [M])).code;
+    const ms1 = await sel(M, 'ms', '1'), ms2 = await sel(M, 'ms', '2'), msX = await sel(M, 'ms', 'X');
+    const over = await sel(M, ouCode, 'O'), under = await sel(M, ouCode, 'U');
+    const x2 = await sel(M, 'dc', 'X2'), htX = await sel(M, 'ht', 'X');
+    const quote = async (u: string, legs: string[], odds: number) => {
+      const key = (await one(`select string_agg(x::text, ',' order by x::text collate "C") k from unnest($1::uuid[]) x`, [legs])).k;
+      await admin.query(`insert into combo_quotes (user_id, match_id, legs_key, legs, prob, odds) values ($1,$2,$3,$4,0.3,$5)
+        on conflict (user_id, match_id, legs_key) do update set odds = excluded.odds, created_at = now()`, [u, M, key, legs, odds]);
+    };
+    const place = (u: string, legs: string[], stake: number, odds: number) => as(u, 'select place_combo($1,$2,$3,$4) r', [M, legs, stake, odds]);
+
+    await expectErr(place(U5, [ms1.id, over.id], 10, 3.1), /oranı bulunamadı/);
+    await quote(U5, [over.id, ms1.id], 3.1); // sıra önemli değil
+    await expectErr(place(U5, [ms1.id, over.id], 10, 3.2), /Oran değişti/);
+    await expectErr(place(U5, [ms1.id], 10, 3.1), /2 ile 6/);
+    await expectErr(place(U5, [ms1.id, ms2.id], 10, 3.1), /Aynı bahis türünden/);
+    await expectErr(place(U5, [ms1.id, over.id], 1, 3.1), /En az bahis/);
+    // maçtaki oyuncu (Caner, Mavi) rakip galibiyeti içeren kombine yapamaz
+    await quote(U2, [ms2.id, under.id], 4);
+    await expectErr(place(U2, [ms2.id, under.id], 10, 4), /kendi lehinize/);
+    // eski teklif geçersiz (Burak, Kırmızı: kendi lehine kombine serbest)
+    await quote(U3, [ms2.id, x2.id], 4);
+    await admin.query(`update combo_quotes set created_at = now() - interval '20 minutes' where user_id=$1`, [U3]);
+    await expectErr(place(U3, [ms2.id, x2.id], 10, 4), /oranı bulunamadı/);
+    await quote(U3, [ms2.id, x2.id], 4);
+    await quote(U4, [msX.id, htX.id], 9.5);
+
+    const b5 = await bal(U5);
+    const r = (await place(U5, [ms1.id, over.id], 10, 3.1))[0].r;
+    expect(Number(r.odds)).toBe(3.1);
+    expect(await bal(U5)).toBeCloseTo(b5 - 10, 2);
+    expect(await one(`select legs, selection_id, odds::float from bets where id=$1`, [r.bet_id])).toMatchObject({ legs: [ms1.id, over.id], selection_id: ms1.id, odds: 3.1 });
+    await place(U3, [ms2.id, x2.id], 20, 4);
+    await place(U4, [msX.id, htX.id], 5, 9.5);
+
+    // oyna: 2-1 Mavi kazanır (ilk yarı son topu + ikinci yarı)
+    await as(U2, 'select start_match($1)', [M]);
+    await admin.query(`update matches set clock_remaining_ms = 0, clock_updated_at = now() - interval '1 hour', last_ball = true where id=$1`, [M]);
+    await as(U2, 'select (record_goal($1,$2,$3,null)).id', [M, randomUUID(), P['Okan']]);
+    await as(U2, 'select finish_early($1)', [M]);
+    await as(U2, 'select submit_match($1)', [M]);
+    await as(A, 'select approve_match($1,false,null)', [M]);
+    const res = Object.fromEntries((await admin.query(`select id, result from selections where match_id=$1`, [M])).rows.map((x) => [x.id, x.result]));
+    const expectStatus = (legs: string[]) => (legs.some((l) => res[l] === 'lost') ? 'lost' : legs.some((l) => res[l] === 'void') ? 'void' : 'won');
+    for (const b of (await admin.query(`select legs, status, stake::float, odds::float, payout::float from bets where match_id=$1`, [M])).rows) {
+      expect(b.status).toBe(expectStatus(b.legs));
+      expect(b.payout).toBeCloseTo(b.status === 'won' ? Math.round(b.stake * b.odds * 100) / 100 : b.status === 'void' ? b.stake : 0, 2);
+    }
+    expect(res[ms1.id]).toBe('won'); // 1-0 Mavi
+    const bad = await admin.query(`select p.id from profiles p left join transactions t on t.user_id=p.id group by p.id having p.balance <> coalesce(sum(t.amount),0)`);
+    expect(bad.rows).toEqual([]);
+  });
+
   it('sıralama tablosu', async () => {
     const lb = await as(U2, 'select * from get_leaderboard()');
     expect(lb.length).toBe(7);
