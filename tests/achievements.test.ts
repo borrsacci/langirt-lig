@@ -9,6 +9,7 @@ const HOST = process.env.PGTEST_HOST;
 const d = HOST ? describe : describe.skip;
 let db: pg.Client;
 let name = '';
+let rest: string[] = [];
 const connect = async (database: string) => {
   const c = new pg.Client({ host: HOST, port: Number(process.env.PGTEST_PORT ?? 5432), user: 'postgres', database });
   await c.connect();
@@ -26,7 +27,11 @@ d('başarımlar', () => {
     await db.end();
     db = await connect(name);
     await db.query(readFileSync('tests/db/supabase_stub.sql', 'utf8'));
-    for (const f of readdirSync('supabase/migrations').sort()) await db.query(readFileSync(`supabase/migrations/${f}`, 'utf8'));
+    // yayındaki sıra: geçmiş maçlar varken başarım göçleri çalışır
+    const migs = readdirSync('supabase/migrations').sort();
+    const cut = migs.findIndex((f) => f.includes('_achievements.sql'));
+    for (const f of migs.slice(0, cut)) await db.query(readFileSync(`supabase/migrations/${f}`, 'utf8'));
+    rest = migs.slice(cut);
     // hesaplar: Cemal'in hesabı yok (ödeme almaz)
     for (const n of ['Okan', 'Fadullah', 'Özcan', 'Tolga', 'Burak', 'Caner', 'Cemal']) {
       P[n] = (await q(`insert into players (name) values ($1) returning id`, [n]))[0].id;
@@ -71,23 +76,31 @@ d('başarımlar', () => {
     (await q(`select value, (select array_agg(name order by name) from players where id = any(a.players)) ps, (select name from players where id = a.keeper) k, paid::float
               from achievements a where kind = $1 order by id desc limit 1`, [kind]))[0];
 
-  it('geçmişten rekorlar ve bugünkü sahiplerine ödeme', async () => {
-    await q('select private.backfill_achievements()');
-    expect(await holders('pair_goals')).toMatchObject({ value: 16, ps: ['Fadullah', 'Özcan'], paid: 1000 });
-    expect(await holders('player_goals')).toMatchObject({ value: 12, ps: ['Özcan'], paid: 500 });
-    expect(await holders('margin')).toMatchObject({ value: 13, ps: ['Fadullah', 'Özcan'], paid: 1000 });
-    expect(await holders('pair_conceded')).toMatchObject({ value: 1, ps: ['Burak', 'Özcan'], k: 'Özcan', paid: 1500 });
-    expect(await holders('win_streak')).toMatchObject({ value: 5, ps: ['Özcan'], paid: 500 });
-    // eski rekorlar geçmişte durur ama ödenmez
-    expect((await q(`select count(*)::int c from achievements where paid > 0`))[0].c).toBe(5);
-    expect((await q(`select count(*)::int c from achievements`))[0].c).toBeGreaterThan(5);
+  it('geçmişten rekorlar taban olur, dağıtılan ödül geri alınır', async () => {
     const bal = async (n: string) => Number((await q(`select balance from profiles where id=$1`, [U[n]]))[0].balance);
+    // 1) başarım göçü: geçmişi işler ve (o sürümde) bugünkü sahiplerine öder
+    await db.query(readFileSync(`supabase/migrations/${rest[0]}`, 'utf8'));
     expect(await bal('Özcan')).toBe(3000);
     expect(await bal('Fadullah')).toBe(1000);
     expect(await bal('Burak')).toBe(500);
+    // Burak bu arada 300 harcamış olsun
+    await q(`select ledger($1, -300, 'admin', null, null, 'test')`, [U.Burak]);
+    // 2) taban göçü: ödemeler geri alınır, bakiye eksiye düşmez
+    for (const f of rest.slice(1)) await db.query(readFileSync(`supabase/migrations/${f}`, 'utf8'));
+    expect(await bal('Özcan')).toBe(0);
+    expect(await bal('Fadullah')).toBe(0);
+    expect(await bal('Burak')).toBe(0);
+    expect((await q(`select count(*)::int c from transactions where note like 'Rekor ödülü geri alındı%'`))[0].c).toBe(3);
+
+    expect(await holders('pair_goals')).toMatchObject({ value: 16, ps: ['Fadullah', 'Özcan'], paid: 0 });
+    expect(await holders('player_goals')).toMatchObject({ value: 12, ps: ['Özcan'], paid: 0 });
+    expect(await holders('margin')).toMatchObject({ value: 13, ps: ['Fadullah', 'Özcan'], paid: 0 });
+    expect(await holders('pair_conceded')).toMatchObject({ value: 1, ps: ['Burak', 'Özcan'], k: 'Özcan', paid: 0 });
+    expect(await holders('win_streak')).toMatchObject({ value: 5, ps: ['Özcan'], paid: 0 });
+    expect((await q(`select bool_and(baseline) b from achievements`))[0].b).toBe(true);
     // ikinci kez çalışmaz
     await q('select private.backfill_achievements()');
-    expect(await bal('Özcan')).toBe(3000);
+    expect(await bal('Özcan')).toBe(0);
   });
 
   it('yeni maçta rekor kırılınca hemen ödenir, eşitlemek sayılmaz', async () => {
@@ -113,6 +126,7 @@ d('başarımlar', () => {
     // Tolga 13 gol: rekor kırılır
     await mk([['Tolga', 13]], 'Tolga', 'Burak', 'Okan', 'Caner');
     expect(await holders('player_goals')).toMatchObject({ value: 13, ps: ['Tolga'], paid: 500 });
+    expect((await q(`select baseline from achievements order by id desc limit 1`))[0].baseline).toBe(false);
     const tx = await q(`select amount::float a, note from transactions where user_id=$1 and kind='achievement' order by id`, [U.Tolga]);
     expect(tx).toEqual([
       { a: 500, note: 'Rekor: Bir maçta en çok gol (13 gol)' },

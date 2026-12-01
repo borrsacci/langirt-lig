@@ -27,7 +27,7 @@ export function AchievementsScreen() {
   return (
     <div className="space-y-6 pt-4">
       <p className="px-1 text-sm leading-relaxed text-dim">
-        Onaylanan bir maçta rekor kırılırsa ödül hemen hesaba geçer. Eşitlemek yetmez, geçmek gerekir.
+        Onaylanan bir maçta rekor kırılırsa ödül hemen hesaba geçer. Eşitlemek yetmez, geçmek gerekir. Şimdiki rekorlar geçmiş maçlardan gelen taban değerlerdir.
       </p>
       <div className="space-y-2">
         {ORDER.map((k) => {
@@ -79,13 +79,13 @@ export function AchievementsScreen() {
                 </div>
               </div>
               <span className={cn('shrink-0 text-sm font-semibold num', a.paid > 0 ? 'text-win' : 'text-dim')}>
-                {a.paid > 0 ? `+${coin(a.paid)}` : a.value === best(a.kind) ? 'hesabı yok' : 'geçildi'}
+                {a.paid > 0 ? `+${coin(a.paid)}` : a.value !== best(a.kind) ? 'geçildi' : a.baseline ? 'taban' : 'hesabı yok'}
               </span>
             </button>
           ))}
         </div>
         <p className="px-1 text-xs text-dim">
-          Uygulamadan önce oynanan maçların rekorları geçmişe yazıldı; ödülü bugün rekoru elinde tutanlar aldı. Hesabı olmayan oyuncuya coin gitmez.
+          1 Aralık'tan önce oynanan maçların rekorları taban kabul edildi, ödül verilmedi. Bunları geçen ödülü alır. Hesabı olmayan oyuncuya coin gitmez.
         </p>
       </Section>
       <MatchDetail matchId={sel} onClose={() => setSel(null)} />

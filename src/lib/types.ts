@@ -184,5 +184,6 @@ export interface Achievement {
   players: string[];
   keeper: string | null;
   paid: number;
+  baseline: boolean;
   achieved_at: string;
 }
