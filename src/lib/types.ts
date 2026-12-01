@@ -110,7 +110,7 @@ export interface Transaction {
   id: number;
   amount: number;
   balance_after: number;
-  kind: 'signup' | 'bet' | 'payout' | 'refund' | 'admin' | 'reward' | 'property' | 'rent' | 'sponsor' | 'sports' | 'achievement';
+  kind: 'signup' | 'bet' | 'payout' | 'refund' | 'admin' | 'reward' | 'property' | 'rent' | 'sponsor' | 'sports' | 'achievement' | 'bank' | 'transfer';
   note: string | null;
   created_at: string;
   match_id: string | null;
@@ -128,6 +128,8 @@ export interface LeaderRow {
   profit: number;
   biggest_win: number;
   best_odds: number;
+  net_worth: number;
+  in_default: boolean;
 }
 
 export interface HistoryMatch extends MatchCore {
@@ -186,4 +188,50 @@ export interface Achievement {
   paid: number;
   baseline: boolean;
   achieved_at: string;
+}
+
+export interface BankAccount {
+  user_id: string;
+  credit_score: number;
+  deposit: number;
+  deposit_interest: number;
+}
+
+export interface Loan {
+  id: string;
+  user_id: string;
+  principal: number;
+  rate: number;
+  term: number;
+  installment: number;
+  outstanding: number;
+  arrears: number;
+  interest_total: number;
+  paid_total: number;
+  matches: number;
+  missed: number;
+  ever_missed: boolean;
+  status: 'active' | 'default' | 'closed';
+  created_at: string;
+  closed_at: string | null;
+}
+
+export interface BankEvent {
+  id: number;
+  loan_id: string | null;
+  match_id: string | null;
+  kind: 'loan' | 'interest' | 'payment' | 'missed' | 'seize' | 'closed' | 'deposit' | 'withdraw' | 'deposit_interest';
+  amount: number;
+  note: string | null;
+  created_at: string;
+}
+
+export interface BankQuote {
+  score: number;
+  tier: 'A' | 'B' | 'C' | 'D' | 'E';
+  limit: number;
+  rate: number;
+  deposit_rate: number;
+  enabled: boolean;
+  assets: number;
 }

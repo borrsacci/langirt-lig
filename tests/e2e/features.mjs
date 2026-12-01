@@ -64,7 +64,7 @@ try {
   await login(c, 'caner');
   await c.locator('nav').waitFor();
   const navText = (await c.locator('nav').innerText()).replace(/\s+/g, ' ');
-  check(/Maç Kuponlar Futbol Emlak Lig/.test(navText), 'sekmeler yanlış: ' + navText);
+  check(/Maç Kuponlar Futbol Finans Lig/.test(navText), 'sekmeler yanlış: ' + navText);
 
   // Futbol: 3 maçlık kombine
   await tab(c, 'Futbol');
@@ -106,7 +106,7 @@ try {
   // Emlak
   await call('/rest/v1/rpc/admin_adjust_balance', admin.tok, { p_user: U.caner.id, p_amount: 5000, p_note: 'test' });
   await c.reload();
-  await tab(c, 'Emlak');
+  await tab(c, 'Finans');
   await c.getByText('Maç başı kira gelirin').waitFor();
   await shot(c, 'emlak');
   await c.getByRole('button', { name: /Çay Ocağı/ }).click();
@@ -117,6 +117,41 @@ try {
   check(own[0]?.user_id === U.caner.id, 'mülk alınmadı');
   await wait(500);
   await shot(c, 'emlak-alindi');
+
+  // Banka: kredi, mevduat, transfer
+  await c.getByRole('button', { name: 'Banka', exact: true }).click();
+  await c.getByText('Kredi notu', { exact: true }).waitFor();
+  await c.getByPlaceholder(/^50–/).fill('1000');
+  await c.getByRole('button', { name: '10 maç' }).click();
+  await c.getByText('Maç başı taksit').waitFor();
+  await shot(c, 'banka-kredi-teklif');
+  await c.getByRole('button', { name: 'Krediyi çek' }).first().click();
+  await c.getByRole('button', { name: 'Krediyi çek' }).last().click();
+  await c.getByText(/hesabına geçti/).first().waitFor();
+  const ln = (await db.query(`select principal::float p, term, installment::float i from loans where user_id=$1`, [U.caner.id])).rows[0];
+  check(ln?.p === 1000 && ln.term === 10 && ln.i === 105.59, 'kredi yanlış: ' + JSON.stringify(ln));
+  await c.getByText('Kalan borç', { exact: true }).waitFor();
+  const sec = (t) => c.getByRole('heading', { name: t, exact: true }).locator('xpath=../..');
+  await wait(500);
+  const depIn = sec('Mevduat').getByPlaceholder('Tutar');
+  await depIn.fill('200');
+  await c.getByRole('button', { name: 'Yatır' }).click();
+  await c.getByText(/mevduata yatırıldı/).first().waitFor();
+  await c.getByRole('button', { name: 'Kime?' }).click();
+  await c.getByRole('button', { name: 'Tolga' }).click();
+  const tr = sec('Para gönder');
+  await tr.getByPlaceholder('Tutar').fill('25');
+  await tr.getByPlaceholder(/Not/).fill('çay');
+  await tr.getByRole('button', { name: 'Gönder' }).click();
+  await c.getByRole('button', { name: 'Gönder', exact: true }).last().click();
+  await c.getByText(/coin gönderildi/).first().waitFor();
+  const tt = (await db.query(`select amount::float a, note from transactions where user_id=$1 and kind='transfer'`, [U.tolga.id])).rows;
+  check(tt.length === 1 && tt[0].a === 25 && tt[0].note === 'Caner gönderdi: çay', 'transfer yanlış: ' + JSON.stringify(tt));
+  await wait(400);
+  await shot(c, 'banka-kredi-acik');
+  await c.mouse.wheel(0, 900);
+  await wait(300);
+  await shot(c, 'banka-alt');
 
   // Lig sekmesi
   await tab(c, 'Lig');

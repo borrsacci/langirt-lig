@@ -41,7 +41,7 @@ export function EstateScreen() {
   const after = async (msg: string) => {
     thump();
     toast(msg);
-    await refresh('estate', 'me');
+    await refresh('estate', 'me', 'bank');
   };
 
   if (!props.length) return <Empty title="Emlak yükleniyor" />;
@@ -49,7 +49,7 @@ export function EstateScreen() {
   const groups = [...new Set(props.map((p) => p.grp))];
 
   return (
-    <div className="space-y-6 pt-2">
+    <div className="space-y-6 pt-4">
       <Card className="space-y-3">
         <div className="flex items-start justify-between">
           <div>

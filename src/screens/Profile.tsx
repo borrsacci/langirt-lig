@@ -22,6 +22,8 @@ const KIND: Record<Transaction['kind'], string> = {
   sponsor: 'Sponsorluk',
   sports: 'Futbol kuponu',
   achievement: 'Rekor ödülü',
+  bank: 'Banka',
+  transfer: 'Transfer',
 };
 
 export function ProfileScreen() {

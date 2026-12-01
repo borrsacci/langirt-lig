@@ -2,10 +2,10 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { create } from 'zustand';
 import { rpc } from './api';
 import { supabase } from './supabase';
-import type { Achievement, Property, PropertyOwner, Sponsorship, SportsCoupon, SportsEvent } from './types';
+import type { Achievement, BankAccount, BankEvent, BankQuote, Loan, Property, PropertyOwner, Sponsorship, SportsCoupon, SportsEvent } from './types';
 import type { Bet, HistoryMatch, LeaderRow, Market, MatchEvent, MatchRow, Player, Profile, Selection } from './types';
 
-type Part = 'achievements' | 'access' | 'estate' | 'sports' | 'sportsCoupons' | 'me' | 'profiles' | 'players' | 'current' | 'events' | 'markets' | 'matchBets' | 'myBets' | 'allBets' | 'queue' | 'history' | 'leaderboard';
+type Part = 'bank' | 'achievements' | 'access' | 'estate' | 'sports' | 'sportsCoupons' | 'me' | 'profiles' | 'players' | 'current' | 'events' | 'markets' | 'matchBets' | 'myBets' | 'allBets' | 'queue' | 'history' | 'leaderboard';
 
 interface State {
   booted: boolean;
@@ -31,6 +31,7 @@ interface State {
   sponsorships: Sponsorship[];
   rentMult: number;
   achievements: Achievement[];
+  bank: { account: BankAccount | null; loan: Loan | null; quote: BankQuote | null; events: BankEvent[] };
   /** bültendeki (başlamamış) futbol maçları */
   sportsEvents: SportsEvent[];
   /** herkesin futbol kuponları (son 300) */
@@ -91,6 +92,25 @@ export const useStore = create<State>((set, get) => {
         owners: (o.data ?? []).map((x) => num(x as PropertyOwner, ['invested'])),
         sponsorships: (s.data ?? []).map((x) => num(x as Sponsorship, ['price'])),
         rentMult: m.data ? Number(m.data.value) : 1,
+      });
+    },
+    bank: async () => {
+      const uid = get().uid;
+      if (!uid) return;
+      const [a, l, q, e] = await Promise.all([
+        supabase.from('bank_accounts').select('*').eq('user_id', uid).maybeSingle(),
+        supabase.from('loans').select('*').eq('user_id', uid).order('created_at', { ascending: false }).limit(1),
+        rpc<BankQuote>('bank_quote').catch(() => null),
+        supabase.from('bank_events').select('*').eq('user_id', uid).order('id', { ascending: false }).limit(60),
+      ]);
+      const loan = (l.data?.[0] as Loan) ?? null;
+      set({
+        bank: {
+          account: a.data ? num(a.data as BankAccount, ['deposit', 'deposit_interest']) : null,
+          loan: loan ? num(loan, ['principal', 'rate', 'installment', 'outstanding', 'arrears', 'interest_total', 'paid_total']) : null,
+          quote: q ? num(q, ['limit', 'rate', 'deposit_rate', 'assets']) : null,
+          events: (e.data ?? []).map((x) => num(x as BankEvent, ['amount'])),
+        },
       });
     },
     achievements: async () => {
@@ -196,7 +216,7 @@ export const useStore = create<State>((set, get) => {
     },
     leaderboard: async () => {
       const l = await rpc<LeaderRow[]>('get_leaderboard').catch(() => null);
-      if (l) set({ leaderboard: l.map((r) => num(r, ['balance', 'staked', 'returned', 'profit', 'biggest_win', 'best_odds'])) });
+      if (l) set({ leaderboard: l.map((r) => num(r, ['balance', 'staked', 'returned', 'profit', 'biggest_win', 'best_odds', 'net_worth'])) });
     },
   };
 
@@ -223,6 +243,7 @@ export const useStore = create<State>((set, get) => {
     sponsorships: [],
     rentMult: 1,
     achievements: [],
+    bank: { account: null, loan: null, quote: null, events: [] },
     sportsEvents: [],
     sportsCoupons: [],
     online: true,
@@ -244,14 +265,14 @@ export const useStore = create<State>((set, get) => {
       if (gen !== generation) return;
       const me = get().me;
       if (me?.status === 'active') {
-        await Promise.all([get().refresh('access', 'achievements', 'estate', 'sportsCoupons', 'profiles', 'players', 'current', 'myBets', 'allBets', 'queue', 'history', 'leaderboard'), get().syncClock()]);
+        await Promise.all([get().refresh('access', 'bank', 'achievements', 'estate', 'sportsCoupons', 'profiles', 'players', 'current', 'myBets', 'allBets', 'queue', 'history', 'leaderboard'), get().syncClock()]);
         if (gen !== generation) return;
         channel = supabase
           .channel(`db-${gen}-${Date.now()}`)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, (p: any) => {
             const st = p.new?.status;
             const parts: Part[] = ['current', 'queue', 'myBets'];
-            if (st === 'approved' || st === 'rejected' || st === 'cancelled') parts.push('history', 'leaderboard', 'me', 'allBets', 'achievements', 'estate');
+            if (st === 'approved' || st === 'rejected' || st === 'cancelled') parts.push('history', 'leaderboard', 'me', 'allBets', 'achievements', 'estate', 'bank');
             if (st === 'live') parts.push('allBets');
             if (p.new?.id && p.new.id === get().current?.id) {
               // canlı skor için gelen satırı beklemeden uygula
@@ -265,6 +286,8 @@ export const useStore = create<State>((set, get) => {
           .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, () => schedule('players'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'property_owners' }, () => schedule('estate'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'sponsorships' }, () => schedule('estate'))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'loans' }, () => schedule('bank', 'leaderboard'))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'bank_accounts' }, () => schedule('bank'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'sports_coupons' }, () => schedule('sportsCoupons'))
           .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'sports_events' }, () => schedule('sports'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'selections' }, () => schedule('markets', 'myBets'))

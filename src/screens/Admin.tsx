@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { invoke, rpc } from '../lib/api';
 import { coin, when } from '../lib/format';
 import { useStore, usePlayerName } from '../lib/store';
+import { supabase } from '../lib/supabase';
 import type { Player, Profile } from '../lib/types';
 import { Button, Card, Coin, Empty, Field, Section, Segmented, Sheet, cn, confirm, inputCls, toast } from '../ui/kit';
 import { MatchDetail } from './MatchDetail';
@@ -44,8 +45,10 @@ function House() {
   }, [balance, queue]);
   if (!h) return null;
   const profit = Number(h.staked) - Number(h.paid);
+  const bankNet = Number(h.loan_interest ?? 0) - Number(h.deposit_interest ?? 0);
   return (
-    <Card className="grid grid-cols-3 gap-2 text-center">
+    <Card className="space-y-3">
+    <div className="grid grid-cols-3 gap-2 text-center">
       <div>
         <div className="font-display text-xl font-bold text-brass num">{coin(h.open_stake)}</div>
         <div className="text-xs text-dim">Açık kuponlar</div>
@@ -58,6 +61,23 @@ function House() {
         <div className="font-display text-xl font-bold num">{coin(h.coins_in_play)}</div>
         <div className="text-xs text-dim">Oyuncu coinleri</div>
       </div>
+    </div>
+    {h.loans_outstanding !== undefined && (
+      <div className="grid grid-cols-3 gap-2 border-t border-line/50 pt-3 text-center">
+        <div>
+          <div className="font-display text-lg font-bold num">{coin(h.loans_outstanding)}</div>
+          <div className="text-xs text-dim">Kredi alacağı{Number(h.loans_default) > 0 ? ` (${coin(h.loans_default)} batık)` : ''}</div>
+        </div>
+        <div>
+          <div className="font-display text-lg font-bold num">{coin(h.deposits)}</div>
+          <div className="text-xs text-dim">Mevduat</div>
+        </div>
+        <div>
+          <div className={cn('font-display text-lg font-bold num', bankNet >= 0 ? 'text-win' : 'text-loss')}>{coin(bankNet)}</div>
+          <div className="text-xs text-dim">Banka faiz kârı</div>
+        </div>
+      </div>
+    )}
     </Card>
   );
 }
@@ -104,6 +124,7 @@ function Users() {
     <div className="space-y-5">
       <GrantAll />
       <RentMultiplier />
+      <BankSettings />
       {pending.length > 0 && (
         <Section title="Onay bekleyenler">
           {pending.map((p) => (
@@ -201,6 +222,57 @@ function RentMultiplier() {
             Kaydet
           </Button>
         </div>
+      </Card>
+    </Section>
+  );
+}
+
+function BankSettings() {
+  const refresh = useStore((s) => s.refresh);
+  const [v, setV] = useState<{ enabled: boolean; loan: string; dep: string; base: string } | null>(null);
+  useEffect(() => {
+    supabase.from('app_settings').select('value').eq('key', 'bank').maybeSingle().then(({ data }) => {
+      const b = (data?.value ?? {}) as { enabled?: boolean; loan_rate?: number; deposit_rate?: number; base_limit?: number };
+      setV({
+        enabled: b.enabled ?? true,
+        loan: String(Math.round((b.loan_rate ?? 0.01) * 100000) / 1000).replace('.', ','),
+        dep: String(Math.round((b.deposit_rate ?? 0.001) * 100000) / 1000).replace('.', ','),
+        base: String(b.base_limit ?? 500),
+      });
+    });
+  }, []);
+  if (!v) return null;
+  const n = (x: string) => Number(x.replace(',', '.'));
+  return (
+    <Section title="Banka">
+      <Card className="space-y-3">
+        <label className="flex items-center gap-3">
+          <input type="checkbox" className="size-5 accent-[var(--color-brass)]" checked={v.enabled} onChange={(e) => setV({ ...v, enabled: e.target.checked })} />
+          <span className="font-medium">Yeni kredi ve mevduat açık</span>
+        </label>
+        <div className="grid grid-cols-3 gap-2">
+          <Field label="Kredi faizi %">
+            <input className={inputCls} inputMode="decimal" value={v.loan} onChange={(e) => setV({ ...v, loan: e.target.value.replace(/[^0-9.,]/g, '') })} />
+          </Field>
+          <Field label="Mevduat %">
+            <input className={inputCls} inputMode="decimal" value={v.dep} onChange={(e) => setV({ ...v, dep: e.target.value.replace(/[^0-9.,]/g, '') })} />
+          </Field>
+          <Field label="Taban limit">
+            <input className={inputCls} inputMode="numeric" value={v.base} onChange={(e) => setV({ ...v, base: e.target.value.replace(/[^0-9]/g, '') })} />
+          </Field>
+        </div>
+        <p className="text-xs text-dim">Faizler onaylanan maç başınadır. Kredi notu iyi olana faiz %30 indirimli, kötü olana iki katı uygulanır. Açık kredilerin faizi değişmez.</p>
+        <Button
+          variant="brass"
+          className="w-full"
+          onClick={async () => {
+            await rpc('admin_set_bank', { p: { enabled: v.enabled, loan_rate: n(v.loan) / 100, deposit_rate: n(v.dep) / 100, base_limit: n(v.base) } });
+            await refresh('bank');
+            toast('Banka ayarları kaydedildi');
+          }}
+        >
+          Kaydet
+        </Button>
       </Card>
     </Section>
   );

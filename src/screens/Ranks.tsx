@@ -10,7 +10,7 @@ type K = 'balance' | 'profit' | 'hit' | 'win' | 'odds';
 const MIN_FOR_HIT = 5;
 
 const defs: Record<K, { label: string; hint: string; value: (r: LeaderRow) => number | null; show: (r: LeaderRow) => string }> = {
-  balance: { label: 'Kasa', hint: 'Şu anki coin bakiyesi', value: (r) => r.balance, show: (r) => coin(r.balance) },
+  balance: { label: 'Kasa', hint: 'Net varlık: bakiye + mevduat − kredi borcu', value: (r) => r.net_worth ?? r.balance, show: (r) => coin(r.net_worth ?? r.balance) },
   profit: { label: 'Kâr', hint: 'Sonuçlanan kuponlardan net kazanç', value: (r) => r.profit, show: (r) => signed(r.profit) },
   hit: {
     label: 'İsabet',
@@ -49,10 +49,13 @@ export function RanksScreen() {
             >
               <span className={cn('w-7 font-display text-2xl font-bold num', i === 0 ? 'text-brass' : 'text-dim')}>{i + 1}</span>
               <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold">{r.display_name}</div>
+                <div className="flex items-center gap-1.5 truncate font-semibold">
+                  {r.display_name}
+                  {r.in_default && <span className="rounded-full bg-loss/15 px-2 py-0.5 text-[11px] font-bold text-loss">batık</span>}
+                </div>
                 <div className="text-xs text-dim num">
                   {r.bets_total} kupon
-                  {k === 'balance' && ` · başlangıca göre ${signed(r.balance - START_BALANCE)}`}
+                  {k === 'balance' && ` · başlangıca göre ${signed((r.net_worth ?? r.balance) - START_BALANCE)}`}
                 </div>
               </div>
               {k === 'balance' ? (

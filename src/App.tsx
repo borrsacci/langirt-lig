@@ -1,4 +1,4 @@
-import { Building2, CircleDot, Goal, Ticket, Trophy } from 'lucide-react';
+import { CircleDot, Goal, Landmark, Ticket, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { onBack, onResume, tap } from './lib/native';
 import { useStore } from './lib/store';
@@ -7,7 +7,7 @@ import { AuthScreen, NotConfigured, PendingScreen } from './screens/Auth';
 import { CouponsScreen } from './screens/Coupons';
 import { MatchScreen } from './screens/Match';
 import { ProfileScreen } from './screens/Profile';
-import { EstateScreen } from './screens/Estate';
+import { FinanceScreen } from './screens/Finance';
 import { FootballScreen } from './screens/Football';
 import { LeagueScreen } from './screens/League';
 import { Coin, ConfirmHost, Spinner, Toasts, cn } from './ui/kit';
@@ -79,7 +79,8 @@ function Shell() {
   const profiles = useStore((s) => s.profiles);
   const adminBadge = me.is_admin ? queue.length + profiles.filter((p) => p.status === 'pending').length : 0;
   const openBets = useStore((s) => s.myBets.filter((b) => b.status === 'open').length);
-  const canSeeLeague = useStore((s) => s.canSeeEstate); // görünürlüğü "hiçbir maç" olan kişi langırt kısmını görmez
+  const canSeeLeague = useStore((s) => s.canSeeEstate);
+  const bankAlert = useStore((s) => (s.bank.loan && s.bank.loan.status !== 'closed' && s.bank.loan.arrears > 0 ? 1 : 0)); // görünürlüğü "hiçbir maç" olan kişi langırt kısmını görmez
 
   useEffect(
     () =>
@@ -110,7 +111,7 @@ function Shell() {
     ['match', 'Maç', CircleDot, live || current?.status === 'open'],
     ['coupons', 'Kuponlar', Ticket, openBets],
     ['football', 'Futbol', Goal, false],
-    ...(canSeeLeague ? ([['estate', 'Emlak', Building2, false]] as [Tab, string, typeof CircleDot, boolean][]) : []),
+    ...(canSeeLeague ? ([['estate', 'Finans', Landmark, bankAlert]] as [Tab, string, typeof CircleDot, number][]) : []),
     ['league', 'Lig', Trophy, false],
   ];
 
@@ -163,7 +164,7 @@ function Shell() {
         {tab === 'match' && <MatchScreen />}
         {tab === 'coupons' && <CouponsScreen />}
         {tab === 'football' && <FootballScreen />}
-        {tab === 'estate' && (canSeeLeague ? <EstateScreen /> : <FootballScreen />)}
+        {tab === 'estate' && (canSeeLeague ? <FinanceScreen /> : <FootballScreen />)}
         {tab === 'league' && <LeagueScreen />}
         {tab === 'profile' && <ProfileScreen />}
       </main>

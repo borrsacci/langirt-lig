@@ -10,6 +10,7 @@ import { fitForLineup } from '../supabase/functions/_shared/model.ts';
 import { priceMatch } from '../supabase/functions/_shared/pricing.ts';
 import { settleRule } from '../supabase/functions/_shared/settle.ts';
 import { rent } from '../supabase/functions/_shared/estate.ts';
+import { installment, tierOf } from '../supabase/functions/_shared/bank.ts';
 import { couponOdds, pickResult, toEventRow, type PickCode } from '../supabase/functions/_shared/sports.ts';
 import type { MatchEvent } from '../supabase/functions/_shared/types.ts';
 
@@ -591,6 +592,129 @@ d('veritabanı kuralları', () => {
     await expectErr(as(U2, `select admin_set_sports_leagues('{soccer_epl}')`), /sadece admin/);
     await as(A, `select admin_set_sports_leagues('{soccer_epl,soccer_turkey_super_league}')`);
     expect((await one(`select value from app_settings where key='sports_leagues'`)).value).toEqual(['soccer_epl', 'soccer_turkey_super_league']);
+  });
+
+  it('banka: kredi, maç başı taksit, gecikme ve el koyma, mevduat, transfer', async () => {
+    const playMatch = async () => {
+      const M = await createMatch(A, { AF: P['Okan'], AK: P['Caner'], BF: P['Burak'], BK: P['Tolga'] });
+      await as(U2, 'select start_match($1)', [M]);
+      await as(U2, 'select finish_early($1)', [M]);
+      await as(U2, 'select submit_match($1)', [M]);
+      await as(A, 'select approve_match($1,false,null)', [M]);
+      return M;
+    };
+    const loan = async (u: string) => one(`select * from loans where user_id=$1 order by created_at desc limit 1`, [u]);
+    const score = async (u: string) => (await one(`select credit_score from bank_accounts where user_id=$1`, [u])).credit_score;
+
+    // teklif: Sefa'nın mülkleri teminat
+    const assets = Number((await one(`select coalesce(sum(invested),0) s from property_owners where user_id=$1`, [U5])).s)
+      + Number((await one(`select coalesce(sum(price),0) s from sponsorships where user_id=$1`, [U5])).s);
+    const q = (await as(U5, 'select bank_quote() q'))[0].q;
+    expect(q).toMatchObject({ score: 600, tier: 'C', limit: Math.floor((500 + assets * 0.5) / 10) * 10 });
+    expect(Number(q.rate)).toBe(0.01);
+    expect(tierOf(600).tier).toBe('C');
+
+    await expectErr(as(U5, 'select take_loan(20, 10)'), /En az 50/);
+    await expectErr(as(U5, 'select take_loan(100, 15)'), /Vade/);
+    await expectErr(as(U5, 'select take_loan($1, 10)', [q.limit + 10]), /Limitiniz/);
+    // Sefa'nın bütün parasını sıfırla ki taksit ödeyemesin
+    await as(A, 'select admin_adjust_balance($1, $2, $3)', [U5, -(await bal(U5)), 'test']);
+    await as(U5, 'select take_loan(1000, 10)');
+    await expectErr(as(U5, 'select take_loan(100, 10)'), /mevcut krediyi/);
+    const l0 = await loan(U5);
+    expect(Number(l0.installment)).toBe(installment(1000, 0.01, 10));
+    expect(await bal(U5)).toBe(1000);
+
+    // 400 mevduata yatır, 600 başkasına gönder (borç 1000: bakiye+mevduat 1000 kalmalı → engellenir)
+    await as(U5, 'select bank_deposit(400)');
+    await expectErr(as(U5, 'select transfer_coins($1, 10, null)', [U4]), /Kredi borcun var/);
+    // kalan 600 bakiyeyi kupon vb. ile harcamış gibi düş
+    await as(A, 'select admin_adjust_balance($1, -600, $2)', [U5, 'harcadı']);
+
+    // 1. maç: Sefa oynamıyor ama taksit öder; bakiye 0 → mevduattan alınır
+    const dep0 = Number((await one(`select deposit from bank_accounts where user_id=$1`, [U5])).deposit);
+    const M1b = await playMatch();
+    const rentIn = Number((await one(`select coalesce(sum(amount),0) s from transactions where user_id=$1 and match_id=$2 and kind in ('rent','sponsor')`, [U5, M1b])).s);
+    expect(rentIn).toBeGreaterThan(0); // kira önce gelir, taksite o da kullanılır
+    let l = await loan(U5);
+    const int1 = Math.round(1000 * 0.01 * 100) / 100;
+    expect(Number(l.interest_total)).toBe(int1);
+    expect(Number(l.outstanding)).toBeCloseTo(1000 + int1 - Number(l0.installment), 2);
+    expect(Number(l.arrears)).toBe(0);
+    expect(l.status).toBe('active');
+    expect(await score(U5)).toBe(604);
+    const dep1 = Number((await one(`select deposit from bank_accounts where user_id=$1`, [U5])).deposit);
+    expect(dep1).toBeCloseTo(dep0 + Math.round(dep0 * 0.001 * 100) / 100 - (Number(l0.installment) - rentIn), 2);
+
+    // mevduatı tamamen çek ve harca → 3 maç taksit ödenemez → temerrüt, el koyma
+    await as(U5, 'select bank_withdraw($1)', [dep1]);
+    await as(A, 'select admin_adjust_balance($1, $2, $3)', [U5, -(await bal(U5)), 'harcadı']);
+    await playMatch();
+    l = await loan(U5);
+    expect(l.missed).toBe(1);
+    expect(await score(U5)).toBe(564);
+    await playMatch();
+    expect((await loan(U5)).missed).toBe(2);
+    const owned0 = (await one(`select count(*)::int c from property_owners where user_id=$1`, [U5])).c;
+    await playMatch();
+    l = await loan(U5);
+    // en ucuz mülke el konuldu, gecikme kapandı → kredi yine aktif ama not düştü
+    expect((await one(`select count(*)::int c from property_owners where user_id=$1`, [U5])).c).toBe(owned0 - 1);
+    expect(await one(`select note from transactions where user_id=$1 and kind='property' order by id desc limit 1`, [U5])).toEqual({ note: 'Banka el koydu: Otopark satıldı' });
+    expect(Number(l.arrears)).toBe(0);
+    expect(l.status).toBe('active');
+    expect(await score(U5)).toBe(564 - 40 - 40 - 100);
+
+    // temerrüt kısıtları: mülk yokken ödenemezse temerrütte kalır
+    await as(A, `update property_owners set user_id = $1 where user_id = $2`, [U4, U5]).catch(() => null);
+    await admin.query(`update property_owners set user_id = $1 where user_id = $2`, [U4, U5]);
+    await admin.query(`delete from sponsorships where user_id = $1`, [U5]);
+    await as(A, 'select admin_adjust_balance($1, $2, $3)', [U5, -(await bal(U5)), 'harcadı']);
+    await admin.query(`update loans set missed = 2 where id = $1`, [l.id]);
+    await playMatch();
+    l = await loan(U5);
+    expect(l.status).toBe('default');
+    expect(Number(l.arrears)).toBeGreaterThan(0);
+    await as(A, 'select admin_adjust_balance($1, 50, $2)', [U5, 'test']);
+    await expectErr(as(U5, 'select bank_deposit(10)'), /gecikmede/);
+    await expectErr(as(U5, 'select transfer_coins($1, 10, null)', [U4]), /gecikmede/);
+    const lb = (await as(U2, 'select user_id, in_default, net_worth from get_leaderboard()')).find((r: any) => r.user_id === U5);
+    expect(lb.in_default).toBe(true);
+    expect(Number(lb.net_worth)).toBeCloseTo(50 - Number(l.outstanding), 2);
+    // gecikmeyi ödeyince temerrütten çıkar
+    await as(A, 'select admin_adjust_balance($1, 5000, $2)', [U5, 'test']);
+    await expectErr(as(U5, `select buy_property('sigara')`), /gecikmede/);
+    await as(U5, 'select repay_loan($1)', [Number(l.arrears)]);
+    expect((await loan(U5)).status).toBe('active');
+    // tamamını öde → kapanır (gecikme yaşadığı için bonus yok)
+    const sc = await score(U5);
+    await as(U5, 'select repay_loan(99999)');
+    expect((await loan(U5))).toMatchObject({ status: 'closed', outstanding: '0.00' });
+    expect(await score(U5)).toBe(sc);
+
+    // transfer
+    const b2 = await bal(U2), b3 = await bal(U3);
+    await expectErr(as(U2, 'select transfer_coins($1, 10, null)', [U2]), /Kendinize/);
+    await expectErr(as(U2, 'select transfer_coins($1, 0.5, null)', [U3]), /En az 1/);
+    await expectErr(as(U2, 'select transfer_coins($1, 10, null)', [PEND]), /bulunamadı/);
+    await expectErr(as(U2, 'select transfer_coins($1, $2, null)', [U3, b2 + 1]), /Yetersiz/);
+    await as(U2, 'select transfer_coins($1, 12.5, $2)', [U3, 'çay parası']);
+    expect(await bal(U2)).toBeCloseTo(b2 - 12.5, 2);
+    expect(await bal(U3)).toBeCloseTo(b3 + 12.5, 2);
+    expect(await one(`select note from transactions where user_id=$1 order by id desc limit 1`, [U3])).toEqual({ note: 'Caner gönderdi: çay parası' });
+    // başkasının kredisini/hesabını göremez
+    expect(await as(U2, 'select * from loans')).toHaveLength(0);
+    // admin ayarı
+    await expectErr(as(U2, `select admin_set_bank('{"loan_rate":0.02}')`), /sadece admin/);
+    await as(A, `select admin_set_bank('{"loan_rate":0.02}')`);
+    expect(Number((await as(U3, 'select bank_quote() q'))[0].q.rate)).toBe(0.02);
+    await as(A, `select admin_set_bank('{"loan_rate":0.01}')`);
+    // kasa özeti
+    const h = (await as(A, 'select admin_house_stats() h'))[0].h;
+    expect(Number(h.loan_interest)).toBeGreaterThan(0);
+    // defter: her bakiye = hareketlerin toplamı
+    const bad = await admin.query(`select p.id from profiles p left join transactions t on t.user_id=p.id group by p.id having p.balance <> coalesce(sum(t.amount),0)`);
+    expect(bad.rows).toEqual([]);
   });
 
   it('sıralama tablosu', async () => {
