@@ -37,6 +37,9 @@ export function ProfileScreen() {
   const [admin, setAdmin] = useState(false);
   const [tx, setTx] = useState<Transaction[]>([]);
   const [upd, setUpd] = useState<UpdateInfo | null>(null);
+  const bank = useStore((s) => s.bank);
+  const openLoan = bank.loan && bank.loan.status !== 'closed' ? bank.loan.outstanding : 0;
+  const net = Math.round((me.balance + (bank.account?.deposit ?? 0) - openLoan) * 100) / 100;
   useEffect(() => {
     checkUpdate(true).then(setUpd);
   }, []);
@@ -74,7 +77,10 @@ export function ProfileScreen() {
             {player ? ` · oyuncu: ${player.name}` : ' · oyuncu profiline bağlı değil'}
           </div>
         </div>
-        <Coin value={coin(me.balance)} className="font-display text-2xl text-brass" />
+        <div className="text-right">
+          <Coin value={coin(me.balance)} className="font-display text-2xl text-brass" />
+          {Math.abs(net - me.balance) >= 0.01 && <div className="text-xs text-dim num">Net varlık {coin(net)}</div>}
+        </div>
       </Card>
 
       {upd && (

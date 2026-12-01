@@ -55,7 +55,10 @@ export function RanksScreen() {
                 </div>
                 <div className="text-xs text-dim num">
                   {r.bets_total} kupon
-                  {k === 'balance' && ` · başlangıca göre ${signed((r.net_worth ?? r.balance) - START_BALANCE)}`}
+                  {k === 'balance' &&
+                    (Math.abs((r.net_worth ?? r.balance) - r.balance) >= 0.01
+                      ? ` · bakiye ${coin(r.balance)}, ${(r.net_worth ?? r.balance) > r.balance ? 'mevduat' : 'kredi borcu'} dahil`
+                      : ` · başlangıca göre ${signed(r.balance - START_BALANCE)}`)}
                 </div>
               </div>
               {k === 'balance' ? (
