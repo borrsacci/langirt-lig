@@ -96,7 +96,7 @@ export function AllBetsByMatch() {
   const groups = new Map<string, Bet[]>();
   for (const b of bets) groups.set(b.match_id, [...(groups.get(b.match_id) ?? []), b]);
   if (!groups.size)
-    return <p className="px-6 py-12 text-center text-sm text-dim">Henüz görünen kupon yok. Kuponlar maç başlayınca herkese açılır.</p>;
+    return <p className="px-6 py-12 text-center text-sm text-dim">Henüz görünen kupon yok. Kim neye oynadı, maç bitince burada görünür.</p>;
   return (
     <div className="space-y-5">
       {[...groups.values()].map((list) => {

@@ -846,29 +846,20 @@ function LiveBets({ match, events }: { match: MatchRow; events: MatchEvent[] }) 
   const me = useStore((s) => s.me)!;
   const bets = useStore((s) => s.matchBets).filter((b) => b.status !== 'cancelled');
   const markets = useStore((s) => s.markets);
-  const [all, setAll] = useState(false);
   const selById = useMemo(() => new Map(markets.flatMap((m) => m.selections).map((s) => [s.id, s])), [markets]);
   const facts = deriveFacts(events);
-  const list = (all ? bets : bets.filter((b) => b.user_id === me.id)).map((b) => withSels(b, [...selById.values()]));
   const liveRes = (b: Bet) => {
     const rules = (b.legSels?.length ? b.legSels : b.selection ? [b.selection] : []).map((s) => settleRule(s.rule, facts));
     if (!rules.length) return null;
     return rules.includes('lost') ? 'lost' : rules.includes('void') ? 'void' : 'won';
   };
-  if (!bets.length) return null;
+  const mine = bets.filter((b) => b.user_id === me.id);
+  if (!mine.length) return <p className="px-1 text-center text-xs text-dim">Kim neye oynadı, maç bitince görünür.</p>;
   return (
-    <Section
-      title={all ? 'Tüm kuponlar' : 'Kuponların'}
-      action={
-        <button onClick={() => setAll(!all)} className="text-sm font-semibold text-chrome">
-          {all ? 'Sadece benimkiler' : `Herkesinki (${bets.length})`}
-        </button>
-      }
-    >
+    <Section title="Kuponların" action={<span className="text-xs text-dim">Diğerleri maç bitince görünür</span>}>
       <Card className="divide-y divide-line/50 py-0">
-        {list.length === 0 && <p className="py-4 text-center text-sm text-dim">Bu maça kuponun yok.</p>}
-        {list.map((b) => (
-          <BetRow key={b.id} bet={b} showUser={all} live={match.status === 'live' ? liveRes(b) : null} />
+        {mine.map((b) => withSels(b, [...selById.values()])).map((b) => (
+          <BetRow key={b.id} bet={b} live={match.status === 'live' ? liveRes(b) : null} />
         ))}
       </Card>
     </Section>

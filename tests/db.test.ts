@@ -185,7 +185,10 @@ d('veritabanı kuralları', () => {
     await expectErr(as(U5, 'select start_match($1)', [M1]), /sadece maçta oynayanlar/);
     await as(U3, 'select start_match($1)', [M1]); // oyunculardan biri başlatabilir
     await expectErr(as(U5, 'select place_bet($1, 10)', [(await sel(M1, 'ms', '1')).id]), /kapandı/);
-    expect((await as(U2, 'select * from bets where user_id=$1', [U5])).length).toBe(6); // iptal edilen dahil
+    // maç bitene kadar başkasının kuponu görünmez (admin dahil), kendi kuponu görünür
+    expect(await as(U2, 'select * from bets where user_id=$1', [U5])).toHaveLength(0);
+    expect(await as(A, 'select * from bets where user_id=$1', [U5])).toHaveLength(0);
+    expect((await as(U5, 'select * from bets where user_id=$1', [U5])).length).toBe(6); // iptal edilen dahil
     const b = await one(`select id from bets where user_id=$1 and status='open' limit 1`, [U5]);
     await expectErr(as(U5, 'select cancel_bet($1)', [b.id]), /iptal edilemez/);
   });
@@ -251,6 +254,8 @@ d('veritabanı kuralları', () => {
     await goal(U2, P['Okan'], 0, randomUUID());
     await expectErr(as(U5, 'select submit_match($1)', [M1]), /sadece maçta oynayanlar/);
     await as(U2, 'select submit_match($1)', [M1]);
+    // maç bitti: artık herkes görür
+    expect((await as(U2, 'select * from bets where user_id=$1', [U5])).length).toBe(6);
     expect((await one('select status from matches where id=$1', [M1])).status).toBe('pending');
     // onay beklerken istatistiklere girmez
     expect((await as(U2, 'select approved_history() as h'))[0].h).toEqual([]);

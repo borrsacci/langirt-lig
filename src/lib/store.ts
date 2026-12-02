@@ -291,7 +291,8 @@ export const useStore = create<State>((set, get) => {
             const st = p.new?.status;
             const parts: Part[] = ['current', 'queue', 'myBets'];
             if (st === 'approved' || st === 'rejected' || st === 'cancelled') parts.push('history', 'leaderboard', 'me', 'allBets', 'achievements', 'estate', 'bank');
-            if (st === 'live') parts.push('allBets');
+            // maç bitince o maçın bütün kuponları görünür olur
+            if (st === 'review' || st === 'pending') parts.push('allBets', 'matchBets', 'leaderboard');
             if (p.new?.id && p.new.id === get().current?.id) {
               // canlı skor için gelen satırı beklemeden uygula
               if ((p.new.version ?? 0) >= (get().current?.version ?? 0)) set({ current: { ...get().current!, ...p.new } });
