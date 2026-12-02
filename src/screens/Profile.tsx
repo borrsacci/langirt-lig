@@ -28,6 +28,7 @@ const KIND: Record<Transaction['kind'], string> = {
   achievement: 'Rekor ödülü',
   bank: 'Banka',
   transfer: 'Transfer',
+  award: 'Dönem ödülü',
 };
 
 export function ProfileScreen() {

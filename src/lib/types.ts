@@ -129,7 +129,7 @@ export interface Transaction {
   id: number;
   amount: number;
   balance_after: number;
-  kind: 'signup' | 'bet' | 'payout' | 'refund' | 'admin' | 'reward' | 'property' | 'rent' | 'sponsor' | 'sports' | 'achievement' | 'bank' | 'transfer';
+  kind: 'signup' | 'bet' | 'payout' | 'refund' | 'admin' | 'reward' | 'property' | 'rent' | 'sponsor' | 'sports' | 'achievement' | 'bank' | 'transfer' | 'award';
   note: string | null;
   created_at: string;
   match_id: string | null;

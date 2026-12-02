@@ -283,6 +283,7 @@ export const useStore = create<State>((set, get) => {
       if (gen !== generation) return;
       const me = get().me;
       if (me?.status === 'active') {
+        rpc('finalize_periods').catch(() => null);
         await Promise.all([get().refresh('access', 'bank', 'achievements', 'estate', 'sportsCoupons', 'profiles', 'players', 'current', 'myBets', 'allBets', 'queue', 'history', 'leaderboard'), get().syncClock()]);
         if (gen !== generation) return;
         channel = supabase
@@ -290,7 +291,11 @@ export const useStore = create<State>((set, get) => {
           .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, (p: any) => {
             const st = p.new?.status;
             const parts: Part[] = ['current', 'queue', 'myBets'];
-            if (st === 'approved' || st === 'rejected' || st === 'cancelled') parts.push('history', 'leaderboard', 'me', 'allBets', 'achievements', 'estate', 'bank');
+            if (st === 'approved' || st === 'rejected' || st === 'cancelled') {
+              parts.push('history', 'leaderboard', 'me', 'allBets', 'achievements', 'estate', 'bank');
+              // biten haftanın/ayın son maçı sonuçlandıysa dönem ödüllerini öder (tekrar ödemez)
+              rpc('finalize_periods').catch(() => null);
+            }
             // maç bitince o maçın bütün kuponları görünür olur
             if (st === 'review' || st === 'pending') parts.push('allBets', 'matchBets', 'leaderboard');
             if (p.new?.id && p.new.id === get().current?.id) {

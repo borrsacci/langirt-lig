@@ -125,20 +125,20 @@ d('başarımlar', () => {
     expect((await holders('player_goals')).ps).toEqual(['Özcan']);
     // Tolga 13 gol: rekor kırılır
     await mk([['Tolga', 13]], 'Tolga', 'Burak', 'Okan', 'Caner');
-    expect(await holders('player_goals')).toMatchObject({ value: 13, ps: ['Tolga'], paid: 500 });
+    expect(await holders('player_goals')).toMatchObject({ value: 13, ps: ['Tolga'], paid: 2500 }); // ödül 2500'e çıktı
     expect((await q(`select baseline from achievements order by id desc limit 1`))[0].baseline).toBe(false);
     const tx = await q(`select amount::float a, note from transactions where user_id=$1 and kind='achievement' order by id`, [U.Tolga]);
     expect(tx).toEqual([
-      { a: 500, note: 'Rekor: Bir maçta en çok gol (13 gol)' },
-      { a: 500, note: 'Rekor: Bir maçta en az gol yiyen ikili (0 gol)' },
+      { a: 2500, note: 'Rekor: Bir maçta en çok gol (13 gol)' },
+      { a: 2500, note: 'Rekor: Bir maçta en az gol yiyen ikili (0 gol)' },
     ]);
     // maç ödülleri (2 galibiyet × 30) + iki rekor
-    expect(Number((await q(`select balance from profiles where id=$1`, [U.Tolga]))[0].balance)).toBe(before + 60 + 1000);
+    expect(Number((await q(`select balance from profiles where id=$1`, [U.Tolga]))[0].balance)).toBe(before + 60 + 5000);
     const burak = await q(`select amount::float a, note from transactions where user_id=$1 and kind='achievement' order by id desc limit 1`, [U.Burak]);
-    expect(burak).toEqual([{ a: 1000, note: 'Rekor: Bir maçta en az gol yiyen ikili (0 gol) + kaleci ödülü' }]);
+    expect(burak).toEqual([{ a: 5000, note: 'Rekor: Bir maçta en az gol yiyen ikili (0 gol) + kaleci ödülü' }]);
     // ikinci maçta 13-0: margin rekoru 13 eşit → yok; yenilen 0 → yeni en az gol yiyen rekoru
     const pc = await holders('pair_conceded');
-    expect(pc).toMatchObject({ value: 0, ps: ['Burak', 'Tolga'], k: 'Burak', paid: 1500 });
+    expect(pc).toMatchObject({ value: 0, ps: ['Burak', 'Tolga'], k: 'Burak', paid: 7500 });
     expect((await holders('margin')).value).toBe(13);
     // defter tutarlı
     const bad = await q(`select p.id from profiles p left join transactions t on t.user_id=p.id group by p.id having p.balance <> coalesce(sum(t.amount),0)`);

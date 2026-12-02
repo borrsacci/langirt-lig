@@ -5,6 +5,7 @@ const pctFmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 });
 export const coin = (n: number | string) => coinFmt.format(Number(n));
 export const odds = (n: number | string) => oddsFmt.format(Number(n));
 export const pct = (x: number) => `%${pctFmt.format(x * 100)}`;
+export const dec = (x: number | null, d = 1) => (x === null ? '—' : x.toFixed(d).replace('.', ','));
 export const signed = (n: number) => (n > 0 ? '+' : '') + coinFmt.format(n);
 
 export function clock(ms: number): string {

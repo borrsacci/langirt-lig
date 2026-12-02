@@ -7,11 +7,11 @@ import { Card, Empty, Section, cn } from '../ui/kit';
 import { MatchDetail } from './MatchDetail';
 
 const DEFS: Record<Achievement['kind'], { title: string; rule: string; reward: string; unit: (v: number) => string }> = {
-  pair_goals: { title: 'Gol makinesi ikili', rule: 'Bir maçta en çok gol atan ikili', reward: 'İkisine 500’er coin', unit: (v) => `${v} gol` },
-  player_goals: { title: 'Tek kişilik ordu', rule: 'Bir maçta en çok gol atan oyuncu', reward: '500 coin', unit: (v) => `${v} gol` },
-  win_streak: { title: 'Seri', rule: 'Art arda en çok galibiyet. Seri her uzadığında yeniden ödenir', reward: '500 coin', unit: (v) => `${v} maç üst üste` },
-  pair_conceded: { title: 'Kilit', rule: 'Bir maçta en az gol yiyen ikili (süresi dolan maçlar)', reward: 'İkisine 500’er, kaleciye ek 500 coin', unit: (v) => `${v} gol yedi` },
-  margin: { title: 'Fark attı', rule: 'En farklı galibiyet', reward: 'İkisine 500’er coin', unit: (v) => `${v} gol fark` },
+  pair_goals: { title: 'Gol makinesi ikili', rule: 'Bir maçta en çok gol atan ikili', reward: 'İkisine 2500’er coin', unit: (v) => `${v} gol` },
+  player_goals: { title: 'Tek kişilik ordu', rule: 'Bir maçta en çok gol atan oyuncu', reward: '2500 coin', unit: (v) => `${v} gol` },
+  win_streak: { title: 'Seri', rule: 'Art arda en çok galibiyet. Seri her uzadığında yeniden ödenir', reward: '2500 coin', unit: (v) => `${v} maç üst üste` },
+  pair_conceded: { title: 'Kilit', rule: 'Bir maçta en az gol yiyen ikili (süresi dolan maçlar)', reward: 'İkisine 2500’er, kaleciye ek 2500 coin', unit: (v) => `${v} gol yedi` },
+  margin: { title: 'Fark attı', rule: 'En farklı galibiyet', reward: 'İkisine 2500’er coin', unit: (v) => `${v} gol fark` },
 };
 const ORDER: Achievement['kind'][] = ['player_goals', 'pair_goals', 'margin', 'pair_conceded', 'win_streak'];
 
