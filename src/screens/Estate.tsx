@@ -1,14 +1,14 @@
-import { Building2, ChevronDown, Crown, Handshake } from 'lucide-react';
+import { Building2, Check, ChevronDown, Crown, FileSignature, Handshake } from 'lucide-react';
 import { useState } from 'react';
 import {
-  LEVEL_NAMES, MAX_PROPERTIES, MAX_SPONSORS, SPONSOR_DRAW, SPONSOR_PRICE, SPONSOR_WIN, rent, sellValue, upgradeCost,
+  GROUP_COMPLETE_BONUS, LEVEL_NAMES, MAX_PROPERTIES, MAX_SPONSORS, SPONSOR_DRAW, SPONSOR_PRICE, SPONSOR_WIN, rent, sellValue, upgradeCost,
 } from '../../supabase/functions/_shared/estate.ts';
 import { rpc } from '../lib/api';
 import { coin } from '../lib/format';
 import { thump } from '../lib/native';
 import { useStore } from '../lib/store';
-import type { Property } from '../lib/types';
-import { Button, Card, Coin, Empty, Section, Sheet, cn, confirm, toast } from '../ui/kit';
+import type { Property, PropertyOffer } from '../lib/types';
+import { Button, Card, Coin, Empty, Section, Sheet, cn, confirm, inputCls, toast } from '../ui/kit';
 
 const mult = (m: number) => (m === 1 ? '' : ` (kira çarpanı ×${String(m).replace('.', ',')})`);
 
@@ -23,8 +23,13 @@ export function EstateScreen() {
   const refresh = useStore((s) => s.refresh);
   const [sel, setSel] = useState<Property | null>(null);
   const [rules, setRules] = useState(false);
+  const offers = useStore((s) => s.offers);
+  const bonuses = useStore((s) => s.groupBonuses);
 
   const ownerOf = (id: string) => owners.find((o) => o.property_id === id);
+  // bana yapılan ya da herkese açık, sahibi hâlâ satıcı olan teklifler
+  const liveOffers = offers.filter((f) => ownerOf(f.property_id)?.user_id === f.seller);
+  const incoming = liveOffers.filter((f) => f.seller !== me.id && (f.buyer === null || f.buyer === me.id));
   const nameOf = (uid: string) => profiles.find((p) => p.id === uid)?.display_name ?? '?';
   const groupComplete = (grp: string, uid: string) => {
     const g = props.filter((p) => p.grp === grp);
@@ -73,6 +78,8 @@ export function EstateScreen() {
             <li>Bir renk grubunun tamamı sendeyse o gruptaki kiraların ×1,5.</li>
             <li>Mülkünü geliştir: çay ocağı → langırt masası → turnuva salonu. Kira ×1,6 / ×2,3 / ×3,2 olur.</li>
             <li>Bankaya satarsan harcadığın toplamın %70'i geri gelir.</li>
+            <li>Bir katın bütün mülklerine ilk kez sahip olunca katın toplam fiyatının %{GROUP_COMPLETE_BONUS * 100}'u bir kerelik ödül olarak gelir.</li>
+            <li>Tapu: mülkünü belli bir kişiye ya da herkese istediğin fiyata satışa çıkarabilirsin. Geliştirmeler mülkle birlikte gider.</li>
             <li>
               Oyuncu sponsorluğu {coin(SPONSOR_PRICE)} coin: oyuncun kazanırsa {SPONSOR_WIN}, berabere kalırsa {SPONSOR_DRAW} coin.
               Kişi başı en fazla {MAX_SPONSORS}.
@@ -81,14 +88,35 @@ export function EstateScreen() {
         )}
       </Card>
 
+      {incoming.length > 0 && (
+        <Section title="Tapu teklifleri">
+          <div className="space-y-1.5">
+            {incoming.map((f) => (
+              <OfferRow key={f.id} f={f} property={props.find((p) => p.id === f.property_id)!} seller={nameOf(f.seller)} level={ownerOf(f.property_id)?.level ?? 0} onDone={after} />
+            ))}
+          </div>
+        </Section>
+      )}
+
       {groups.map((g) => {
         const list = props.filter((p) => p.grp === g);
+        const total = list.reduce((t, p) => t + p.price, 0);
+        const got = bonuses.some((b) => b.grp === g && b.user_id === me.id);
         return (
-          <Section key={g} title={list[0].grp_name}>
+          <Section
+            key={g}
+            title={list[0].grp_name}
+            action={
+              <span className={cn('flex items-center gap-1 text-xs', got ? 'text-win' : 'text-dim')}>
+                {got && <Check size={13} />}Kat ödülü {coin(total * GROUP_COMPLETE_BONUS)}
+              </span>
+            }
+          >
             <div className="space-y-1.5">
               {list.map((p) => {
                 const o = ownerOf(p.id);
                 const isMine = o?.user_id === me.id;
+                const forSale = liveOffers.find((f) => f.property_id === p.id && (f.buyer === null || f.buyer === me.id || f.seller === me.id));
                 return (
                   <button
                     key={p.id}
@@ -100,7 +128,8 @@ export function EstateScreen() {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-semibold">{p.name}</span>
                         <span className="block truncate text-xs text-dim">
-                          {o ? (isMine ? 'Senin' : nameOf(o.user_id)) + (o.level ? ` · ${LEVEL_NAMES[o.level]}` : '') : 'Satılık'}
+                          {o ? (isMine ? 'Senin' : nameOf(o.user_id)) + (o.level ? ` · ${LEVEL_NAMES[o.level]}` : '') : 'Bankadan satılık'}
+                          {forSale && <span className="ml-1.5 font-semibold text-brass">· Tapu satışta {coin(forSale.price)}</span>}
                         </span>
                       </span>
                       <span className="text-right num">
@@ -182,6 +211,7 @@ function PropertySheet({
   const props = useStore((s) => s.properties);
   const profiles = useStore((s) => s.profiles);
   const rentMult = useStore((s) => s.rentMult);
+  const offers = useStore((s) => s.offers);
   if (!p) return <Sheet open={false} onClose={onClose}>{null}</Sheet>;
   const o = owners.find((x) => x.property_id === p.id);
   const isMine = o?.user_id === me.id;
@@ -190,6 +220,7 @@ function PropertySheet({
   const nextCost = isMine ? upgradeCost(p.price, level) : null;
   const group = props.filter((x) => x.grp === p.grp);
   const ownerName = o ? profiles.find((x) => x.id === o.user_id)?.display_name : null;
+  const offer = offers.find((f) => f.property_id === p.id && o && f.seller === o.user_id && (isMine || f.buyer === null || f.buyer === me.id));
 
   return (
     <Sheet open={!!p} onClose={onClose} title={p.name}>
@@ -240,7 +271,12 @@ function PropertySheet({
           </>
         )}
 
-        {o && !isMine && <p className="text-center text-sm text-chrome">Sahibi: {ownerName}</p>}
+        {o && !isMine && (
+          <>
+            <p className="text-center text-sm text-chrome">Sahibi: {ownerName}</p>
+            {offer && <OfferRow f={offer} property={p} seller={ownerName ?? '?'} level={level} onDone={async (m) => { await onDone(m); onClose(); }} />}
+          </>
+        )}
 
         {isMine && (
           <div className="space-y-2">
@@ -271,9 +307,119 @@ function PropertySheet({
             >
               Bankaya sat · {coin(sellValue(o!.invested))}
             </Button>
+            <DeedForm p={p} offer={offer} onDone={onDone} />
           </div>
         )}
       </div>
     </Sheet>
+  );
+}
+
+/** Bana yapılan ya da herkese açık tapu teklifi */
+function OfferRow({ f, property, seller, level, onDone }: { f: PropertyOffer; property: Property; seller: string; level: number; onDone: (m: string) => Promise<void> }) {
+  const me = useStore((s) => s.me)!;
+  const myCount = useStore((s) => s.owners.filter((x) => x.user_id === me.id).length);
+  const full = myCount >= MAX_PROPERTIES;
+  return (
+    <div className="space-y-2.5 rounded-xl bg-felt px-4 py-3">
+      <div className="flex items-start gap-3">
+        <FileSignature size={18} className="mt-0.5 shrink-0 text-brass" />
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold">{property.name}</div>
+          <div className="text-xs text-dim">
+            {seller} {f.buyer ? 'sana' : 'herkese'} satıyor{level ? ` · ${LEVEL_NAMES[level]}` : ''} · bankadan fiyatı {coin(property.price)}
+          </div>
+        </div>
+        <Coin value={coin(f.price)} className="shrink-0 font-display text-lg text-brass" />
+      </div>
+      {full && <p className="text-xs text-loss">En fazla {MAX_PROPERTIES} mülkün olabilir.</p>}
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          variant="brass"
+          className="flex-1"
+          disabled={full || me.balance < f.price}
+          onClick={async () => {
+            if (!(await confirm(`${property.name} tapusu alınsın mı?`, `${coin(f.price)} coin ${seller} adlı kişiye ödenir. Geliştirmeler mülkle birlikte gelir; bankaya satışta ödediğin fiyatın %70'i döner.`, 'Satın al'))) return;
+            await rpc('accept_offer', { p_offer: f.id, p_price: f.price });
+            await onDone(`${property.name} artık senin`);
+          }}
+        >
+          {me.balance < f.price ? 'Bakiye yetmiyor' : 'Satın al'}
+        </Button>
+        {f.buyer === me.id && (
+          <Button
+            size="sm"
+            onClick={async () => {
+              await rpc('cancel_offer', { p_offer: f.id });
+              await onDone('Teklif reddedildi');
+            }}
+          >
+            Reddet
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Mülk sahibinin tapu satış formu */
+function DeedForm({ p, offer, onDone }: { p: Property; offer?: PropertyOffer; onDone: (m: string) => Promise<void> }) {
+  const me = useStore((s) => s.me)!;
+  const profiles = useStore((s) => s.profiles);
+  const people = profiles.filter((x) => x.status === 'active' && x.id !== me.id);
+  const [buyer, setBuyer] = useState<string>('');
+  const [raw, setRaw] = useState('');
+  const price = Number(raw.replace(',', '.'));
+  const ok = raw !== '' && price >= 1 && Math.abs(price * 100 - Math.round(price * 100)) < 1e-6;
+  const nameOf = (id: string | null) => (id ? (profiles.find((x) => x.id === id)?.display_name ?? '?') : 'herkese');
+  return (
+    <div className="space-y-2 rounded-2xl bg-pitch p-3.5">
+      <div className="flex items-center gap-2 font-semibold">
+        <FileSignature size={17} className="text-brass" /> Tapuyu sat
+      </div>
+      {offer ? (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm text-chrome">
+            {nameOf(offer.buyer)[0].toLocaleUpperCase('tr') + nameOf(offer.buyer).slice(1)} {coin(offer.price)} coin'e satışta
+          </span>
+          <Button
+            size="sm"
+            onClick={async () => {
+              await rpc('cancel_offer', { p_offer: offer.id });
+              await onDone('Satış geri çekildi');
+            }}
+          >
+            Geri çek
+          </Button>
+        </div>
+      ) : (
+        <>
+          <select className={inputCls} value={buyer} onChange={(e) => setBuyer(e.target.value)}>
+            <option value="">Herkese</option>
+            {people.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.display_name}
+              </option>
+            ))}
+          </select>
+          <div className="flex gap-2">
+            <input inputMode="decimal" className={cn(inputCls, 'flex-1')} placeholder="Fiyat" value={raw} onChange={(e) => setRaw(e.target.value.replace(/[^0-9.,]/g, ''))} />
+            <Button
+              variant="brass"
+              disabled={!ok}
+              onClick={async () => {
+                await rpc('offer_property', { p_property: p.id, p_buyer: buyer || null, p_price: Math.round(price * 100) / 100 });
+                setRaw('');
+                await onDone(`${p.name} ${buyer ? nameOf(buyer) + ' adlı kişiye' : 'herkese'} satışa çıktı`);
+              }}
+            >
+              Satışa çıkar
+            </Button>
+          </div>
+          <p className="text-xs text-dim">Alıcı kabul edene kadar mülk senin, kira sana gelir. İstediğin an geri çekebilirsin.</p>
+        </>
+      )}
+    </div>
   );
 }

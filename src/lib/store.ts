@@ -2,7 +2,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { create } from 'zustand';
 import { rpc } from './api';
 import { supabase } from './supabase';
-import type { Achievement, BankAccount, BankEvent, BankQuote, Loan, Property, PropertyOwner, Sponsorship, SportsCoupon, SportsEvent } from './types';
+import type { Achievement, GroupBonus, PropertyOffer, BankAccount, BankEvent, BankQuote, Loan, Property, PropertyOwner, Sponsorship, SportsCoupon, SportsEvent } from './types';
 import type { Bet, HistoryMatch, LeaderRow, Market, MatchEvent, MatchRow, Player, Profile, Selection } from './types';
 
 type Part = 'bank' | 'achievements' | 'access' | 'estate' | 'sports' | 'sportsCoupons' | 'me' | 'profiles' | 'players' | 'current' | 'events' | 'markets' | 'matchBets' | 'myBets' | 'allBets' | 'queue' | 'history' | 'leaderboard';
@@ -30,6 +30,9 @@ interface State {
   owners: PropertyOwner[];
   sponsorships: Sponsorship[];
   rentMult: number;
+  /** açık tapu teklifleri (bana ait, bana yapılan veya herkese açık) */
+  offers: PropertyOffer[];
+  groupBonuses: GroupBonus[];
   achievements: Achievement[];
   bank: { account: BankAccount | null; loan: Loan | null; quote: BankQuote | null; events: BankEvent[] };
   /** bültendeki (başlamamış) futbol maçları */
@@ -90,17 +93,21 @@ export const useStore = create<State>((set, get) => {
       set({ canCreate: !!a?.can_create_match, canSeeEstate: !!a?.can_see_estate });
     },
     estate: async () => {
-      const [p, o, s, m] = await Promise.all([
+      const [p, o, s, m, f, g] = await Promise.all([
         supabase.from('properties').select('*').order('sort'),
         supabase.from('property_owners').select('*'),
         supabase.from('sponsorships').select('*'),
         supabase.from('app_settings').select('value').eq('key', 'rent_multiplier').maybeSingle(),
+        supabase.from('property_offers').select('*').eq('status', 'open').order('created_at', { ascending: false }),
+        supabase.from('group_bonuses').select('*'),
       ]);
       set({
         properties: (p.data ?? []).map((x) => num(x as Property, ['price', 'base_rent'])),
         owners: (o.data ?? []).map((x) => num(x as PropertyOwner, ['invested'])),
         sponsorships: (s.data ?? []).map((x) => num(x as Sponsorship, ['price'])),
         rentMult: m.data ? Number(m.data.value) : 1,
+        offers: (f.data ?? []).map((x) => num(x as PropertyOffer, ['price'])),
+        groupBonuses: (g.data ?? []).map((x) => num(x as GroupBonus, ['amount'])),
       });
     },
     bank: async () => {
@@ -251,6 +258,8 @@ export const useStore = create<State>((set, get) => {
     owners: [],
     sponsorships: [],
     rentMult: 1,
+    offers: [],
+    groupBonuses: [],
     achievements: [],
     bank: { account: null, loan: null, quote: null, events: [] },
     sportsEvents: [],
@@ -295,6 +304,7 @@ export const useStore = create<State>((set, get) => {
           .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, () => schedule('players'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'property_owners' }, () => schedule('estate'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'sponsorships' }, () => schedule('estate'))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'property_offers' }, () => schedule('estate'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'loans' }, () => schedule('bank', 'leaderboard'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'bank_accounts' }, () => schedule('bank'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'sports_coupons' }, () => schedule('sportsCoupons'))

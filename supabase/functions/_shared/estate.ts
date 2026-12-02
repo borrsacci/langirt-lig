@@ -1,4 +1,6 @@
 // Emlak kuralları (sunucudaki estate_rent ve pay_estate ile aynı; testler karşılaştırır)
+/** Bir katın bütün mülklerine ilk kez sahip olunca, katın toplam fiyatının bu oranı bir kerelik ödenir */
+export const GROUP_COMPLETE_BONUS = 0.1;
 export const MAX_PROPERTIES = 4;
 export const MAX_SPONSORS = 2;
 export const LEVEL_MULT = [1, 1.6, 2.3, 3.2];

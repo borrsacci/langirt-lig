@@ -24,6 +24,22 @@ export interface PropertyOwner {
   invested: number;
 }
 
+export interface PropertyOffer {
+  id: string;
+  property_id: string;
+  seller: string;
+  buyer: string | null;
+  price: number;
+  status: 'open' | 'accepted' | 'cancelled' | 'declined';
+  created_at: string;
+}
+
+export interface GroupBonus {
+  user_id: string;
+  grp: string;
+  amount: number;
+}
+
 export interface Sponsorship {
   player_id: string;
   user_id: string;

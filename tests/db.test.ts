@@ -469,8 +469,8 @@ d('veritabanı kuralları', () => {
     const b0 = await bal(U5);
     await as(U5, `select buy_property('cay_ocagi')`);
     await as(U5, `select buy_property('mutfak')`);
-    await as(U5, `select buy_property('yemekhane')`); // mavi grup tamam
-    expect(await bal(U5)).toBeCloseTo(b0 - 8250, 2);
+    await as(U5, `select buy_property('yemekhane')`); // mavi grup tamam → kat ödülü %10
+    expect(await bal(U5)).toBeCloseTo(b0 - 8250 + 825, 2);
     await expectErr(as(U4, `select buy_property('mutfak')`), /zaten bir sahibi/);
     await as(U5, `select buy_property('otopark')`);
     await expectErr(as(U5, `select buy_property('sigara')`), /En fazla 4/);
@@ -775,6 +775,61 @@ d('veritabanı kuralları', () => {
       expect(b.payout).toBeCloseTo(b.status === 'won' ? Math.round(b.stake * b.odds * 100) / 100 : b.status === 'void' ? b.stake : 0, 2);
     }
     expect(res[ms1.id]).toBe('won'); // 1-0 Mavi
+    const bad = await admin.query(`select p.id from profiles p left join transactions t on t.user_id=p.id group by p.id having p.balance <> coalesce(sum(t.amount),0)`);
+    expect(bad.rows).toEqual([]);
+  });
+
+  it('emlak genişlemesi: 36 mülk, kat ödülü, tapu satışı', async () => {
+    const props = (await admin.query(`select id, grp, price::float from properties order by sort`)).rows;
+    expect(props).toHaveLength(36);
+    expect(props.find((p) => p.id === 'teras_kafe').price).toBe(2 * 12500);
+    expect(props.at(-1).price).toBeGreaterThan(props.at(-4).price * 1.3);
+    // fiyatlar sıra boyunca artar
+    for (let i = 1; i < props.length; i++) expect(props[i].price).toBeGreaterThanOrEqual(props[i - 1].price);
+
+    // kat tamamlama ödülü: bir kez
+    await as(A, 'select admin_adjust_balance($1, 200000, $2)', [U3, 'test']);
+    const before = await bal(U3);
+    for (const id of ['teras_kafe', 'seyir_terasi', 'cati_bahcesi']) await as(U3, 'select buy_property($1)', [id]);
+    const total = 25000 + 28500 + 32500;
+    expect(await bal(U3)).toBeCloseTo(before - total + total * 0.1, 2);
+    expect(await one(`select amount::float a from group_bonuses where user_id=$1 and grp='teras'`, [U3])).toEqual({ a: 8600 });
+    await as(U3, `select sell_property('cati_bahcesi')`);
+    const b2 = await bal(U3);
+    await as(U3, `select buy_property('cati_bahcesi')`);
+    expect(await bal(U3)).toBeCloseTo(b2 - 32500, 2); // ikinci kez ödül yok
+
+    // tapu: belirli kişiye teklif
+    await expectErr(as(U2, `select offer_property('teras_kafe', null, 100)`), /senin değil/);
+    await expectErr(as(U3, `select offer_property('teras_kafe', $1, 100)`, [U3]), /Kendine/);
+    const off = (await as(U3, `select offer_property('teras_kafe', $1, 20000) id`, [U2]))[0].id;
+    expect(await as(U4, `select id from property_offers where status='open'`)).toHaveLength(0); // özel teklif görünmez
+    await expectErr(as(U4, 'select accept_offer($1, 20000)', [off]), /sana yapılmadı/);
+    await expectErr(as(U2, 'select accept_offer($1, 19000)', [off]), /Fiyat değişti/);
+    await as(A, 'select admin_adjust_balance($1, $2, $3)', [U2, -(await bal(U2)) + 100, 'test']);
+    await expectErr(as(U2, 'select accept_offer($1, 20000)', [off]), /Yetersiz/);
+    await as(A, 'select admin_adjust_balance($1, 30000, $2)', [U2, 'test']);
+    const s3 = await bal(U3), s2 = await bal(U2);
+    await as(U2, 'select accept_offer($1, 20000)', [off]);
+    expect(await one(`select user_id, invested::float i from property_owners where property_id='teras_kafe'`)).toEqual({ user_id: U2, i: 20000 });
+    expect(await bal(U3)).toBeCloseTo(s3 + 20000, 2);
+    expect(await bal(U2)).toBeCloseTo(s2 - 20000, 2);
+    expect((await one(`select status from property_offers where id=$1`, [off])).status).toBe('accepted');
+    await expectErr(as(U2, 'select accept_offer($1, 20000)', [off]), /geçerli değil/);
+
+    // herkese açık teklif; satıcı bankaya satınca teklif kapanır
+    const pub = (await as(U3, `select offer_property('seyir_terasi', null, 5000) id`))[0].id;
+    expect((await as(U4, `select id from property_offers where status='open'`)).map((r: any) => r.id)).toEqual([pub]);
+    await as(U3, `select sell_property('seyir_terasi')`);
+    expect((await one(`select status from property_offers where id=$1`, [pub])).status).toBe('cancelled');
+    // satıcı iptal, alıcı reddeder
+    const o2 = (await as(U3, `select offer_property('cati_bahcesi', $1, 1000) id`, [U4]))[0].id;
+    await as(U4, 'select cancel_offer($1)', [o2]);
+    expect((await one(`select status from property_offers where id=$1`, [o2])).status).toBe('declined');
+    const o3 = (await as(U3, `select offer_property('cati_bahcesi', null, 1000) id`))[0].id;
+    await expectErr(as(U4, 'select cancel_offer($1)', [o3]), /sana ait değil/);
+    await as(U3, 'select cancel_offer($1)', [o3]);
+    expect((await one(`select status from property_offers where id=$1`, [o3])).status).toBe('cancelled');
     const bad = await admin.query(`select p.id from profiles p left join transactions t on t.user_id=p.id group by p.id having p.balance <> coalesce(sum(t.amount),0)`);
     expect(bad.rows).toEqual([]);
   });

@@ -118,10 +118,33 @@ try {
   await wait(500);
   await shot(c, 'emlak-alindi');
 
+  // Tapu: Çay Ocağı'nı Tolga'ya sat
+  await c.getByRole('button', { name: /Çay Ocağı/ }).click();
+  await c.locator('select').selectOption({ label: 'Tolga' });
+  await c.getByPlaceholder('Fiyat').fill('2000');
+  await c.getByRole('button', { name: 'Satışa çıkar' }).click();
+  await c.getByText(/satışa çıktı/).first().waitFor();
+  await c.getByText(/Tolga 2.000 coin'e satışta/).waitFor();
+  await shot(c, 'tapu-satista');
+  await c.keyboard.press('Escape');
+  await call('/rest/v1/rpc/admin_adjust_balance', admin.tok, { p_user: U.tolga.id, p_amount: 3000, p_note: 'test' });
+  const t = await page();
+  await login(t, 'tolga');
+  await tab(t, 'Finans');
+  await t.getByText('Tapu teklifleri').waitFor();
+  await shot(t, 'tapu-teklif');
+  await t.getByRole('button', { name: 'Satın al' }).first().click();
+  await t.getByRole('button', { name: 'Satın al', exact: true }).last().click();
+  await t.getByText(/artık senin/).first().waitFor();
+  const own2 = (await db.query(`select user_id, invested::float i from property_owners where property_id='cay_ocagi'`)).rows[0];
+  check(own2?.user_id === U.tolga.id && own2.i === 2000, 'tapu devri yanlış: ' + JSON.stringify(own2));
+  await c.reload();
+  await tab(c, 'Finans');
+
   // Banka: kredi, mevduat, transfer
   await c.getByRole('button', { name: 'Banka', exact: true }).click();
   await c.getByText('Kredi notu', { exact: true }).waitFor();
-  await c.getByPlaceholder(/^50–/).fill('1000');
+  await c.getByPlaceholder(/^50–/).fill('500');
   await c.getByRole('button', { name: '10 maç' }).click();
   await c.getByText('Maç başı taksit').waitFor();
   await shot(c, 'banka-kredi-teklif');
@@ -129,7 +152,7 @@ try {
   await c.getByRole('button', { name: 'Krediyi çek' }).last().click();
   await c.getByText(/hesabına geçti/).first().waitFor();
   const ln = (await db.query(`select principal::float p, term, installment::float i from loans where user_id=$1`, [U.caner.id])).rows[0];
-  check(ln?.p === 1000 && ln.term === 10 && ln.i === 105.59, 'kredi yanlış: ' + JSON.stringify(ln));
+  check(ln?.p === 500 && ln.term === 10 && ln.i === 52.8, 'kredi yanlış: ' + JSON.stringify(ln));
   await c.getByText('Kalan borç', { exact: true }).waitFor();
   const sec = (t) => c.getByRole('heading', { name: t, exact: true }).locator('xpath=../..');
   await wait(500);
