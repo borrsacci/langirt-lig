@@ -116,7 +116,7 @@ d('başarımlar', () => {
       await db.query('begin');
       await db.query(`set local role authenticated`);
       await db.query(`select set_config('request.jwt.claim.sub',$1,true), set_config('request.jwt.claim.role','authenticated',true)`, [U.Okan]);
-      await db.query(`select approve_match($1, false, null)`, [m]);
+      await db.query(`select admin_force_approve($1, false, null)`, [m]); // oyuncu oyu bu testin konusu değil
       await db.query('commit');
       return m;
     };

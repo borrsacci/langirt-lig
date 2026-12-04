@@ -72,6 +72,9 @@ Deno.serve(async (req) => {
     const draws = predictiveDraws(model, l, 2000) ?? [slotRates(model, l)];
     const { error: se } = await svc.from('match_sims').insert({ match_id: matchId, draws: encodeDraws(draws) });
     if (se) console.error('match_sims', se.message);
+    // şike cezası yüzünden bahise kapalı maç için "bahisler açıldı" bildirimi gönderilmez
+    const { data: nb } = await svc.from('matches').select('no_bets').eq('id', matchId).single();
+    if (nb?.no_bets) return json({ match_id: matchId, notified: null, no_bets: true });
     // Bildirim hatası maçın açılmasını engellemesin
     const notified = await notifyOpen(svc, matchId as string).catch((e) => {
       console.error('bildirim', e);

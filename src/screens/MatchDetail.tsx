@@ -7,6 +7,7 @@ import { useStore, usePlayerName } from '../lib/store';
 import type { Bet, Market, MatchEvent, MatchRow, Selection } from '../lib/types';
 import { Button, Card, Section, Sheet, Spinner, cn, confirm, toast } from '../ui/kit';
 import { withSels } from '../ui/bets';
+import { AdminFixPanel, useTally } from '../ui/votes';
 import { BetRow, EventFeed, ProbBar, Scoreboard, roleName } from '../ui/match';
 
 const STATUS: Record<string, string> = {
@@ -50,10 +51,13 @@ export function MatchDetail({ matchId, onClose, admin }: { matchId: string | nul
 
   const m = d?.match;
   const editable = admin && m && (m.status === 'review' || m.status === 'pending');
+  const tally = useTallyMaybe(m);
+  const votesPassed = tally ? tally.passed : true;
   const f = d ? deriveFacts(d.events) : null;
 
   const decide = async (kind: 'approve' | 'void' | 'reject') => {
     if (!m) return;
+    if (kind !== 'reject' && !votesPassed && !(await confirm('Oyuncu onayı tamamlanmadı', `Maçtaki oyuncuların ${tally?.approvals ?? 0}/${tally?.needed ?? 3} onayı var. Yine de onaylamak istiyor musun?`, 'Devam'))) return;
     const texts = {
       approve: ['Maç onaylansın mı?', 'Skor istatistiklere işlenir ve tüm kuponlar sonuçlandırılır. Bu işlem geri alınamaz.', 'Onayla'],
       void: ['Onayla, bahisleri iade et?', 'Maç istatistiklere işlenir ama bu maça yapılan tüm bahisler iade edilir (ör. maç yarım kaldıysa).', 'Onayla ve iade et'],
@@ -61,7 +65,8 @@ export function MatchDetail({ matchId, onClose, admin }: { matchId: string | nul
     }[kind];
     if (!(await confirm(texts[0], texts[1], texts[2], kind === 'reject'))) return;
     if (kind === 'reject') await rpc('reject_match', { p_match: m.id, p_note: null });
-    else await rpc('approve_match', { p_match: m.id, p_void_bets: kind === 'void', p_note: null });
+    // oyuncu onayı tamamlanmadıysa admin "yine de onayla" ile geçer
+    else await rpc(votesPassed ? 'approve_match' : 'admin_force_approve', { p_match: m.id, p_void_bets: kind === 'void', p_note: null });
     toast(kind === 'reject' ? 'Maç reddedildi' : 'Maç onaylandı');
     // herkese sonuç bildirimi (hata olsa da onay geçerli)
     if (kind !== 'reject') invoke('notify', { action: 'settled', match_id: m.id }).catch(() => {});
@@ -134,9 +139,10 @@ export function MatchDetail({ matchId, onClose, admin }: { matchId: string | nul
               </div>
             </Section>
           )}
+          {editable && <AdminFixPanel m={m} onDone={async () => { await refreshStore('queue', 'history', 'leaderboard', 'me', 'myBets', 'current', 'fixes'); onClose(); }} />}
           {editable && (
             <div className="space-y-2">
-              <Button variant="brass" size="lg" className="w-full" onClick={() => decide('approve')}>Onayla</Button>
+              <Button variant="brass" size="lg" className="w-full" onClick={() => decide('approve')}>{votesPassed ? 'Onayla' : 'Yine de onayla'}</Button>
               <div className="grid grid-cols-2 gap-2">
                 <Button onClick={() => decide('void')}>Onayla, bahisleri iade et</Button>
                 <Button variant="danger" onClick={() => decide('reject')}>Reddet</Button>
@@ -158,4 +164,11 @@ export function MatchDetail({ matchId, onClose, admin }: { matchId: string | nul
       )}
     </Sheet>
   );
+}
+
+/** Maç yüklenmeden önce de çağrılabilen (kancalar sabit sırada) oy sayımı */
+function useTallyMaybe(m: MatchRow | undefined) {
+  const dummy = { id: '', a_f: '', a_k: '', b_f: '', b_k: '' } as MatchRow;
+  const t = useTally(m ?? dummy);
+  return m ? t : null;
 }

@@ -55,6 +55,10 @@ async function signup(username: string, display: string) {
 }
 
 const bal = async (uid: string) => Number((await admin.query('select balance from profiles where id=$1', [uid])).rows[0].balance);
+// maçtaki 4 oyuncunun (Okan, Caner, Burak, Tolga) onayı
+const voteAll = async (M: string) => {
+  for (const u of [A, U2, U3, U4]) await as(u, 'select vote_match($1, true, null, null)', [M]);
+};
 const one = async <T = any>(sql: string, p: unknown[] = []) => (await admin.query(sql, p)).rows[0] as T;
 
 /** Saati ileri sarar (sunucu zamanını taklit): çalışan saatin başlangıcını geriye kaydırır */
@@ -269,6 +273,9 @@ d('veritabanı kuralları', () => {
     await expectErr(as(U2, 'select approve_match($1,false,null)', [M1]), /sadece admin/);
     const before: Record<string, number> = {};
     for (const u of [A, U2, U3, U4, U5]) before[u] = await bal(u);
+    // oyuncu onayı olmadan admin onaylayamaz (ancak "yine de onayla")
+    await expectErr(as(A, 'select approve_match($1,false,$2)', [M1, 'tamam']), /Oyuncuların onayı bekleniyor \(0\/3 onay\)/);
+    await voteAll(M1);
     await as(A, 'select approve_match($1,false,$2)', [M1, 'tamam']);
     await expectErr(as(A, 'select approve_match($1,false,null)', [M1]), /onaylanamaz/);
 
@@ -499,6 +506,7 @@ d('veritabanı kuralları', () => {
     await as(U2, 'select finish_early($1)', [M10]);
     await as(U2, 'select submit_match($1)', [M10]);
     const before5 = await bal(U5), before4 = await bal(U4);
+    await voteAll(M10);
     await as(A, 'select approve_match($1,false,null)', [M10]);
     const expected5 = rent(25, 2, true, 1.5) + rent(28, 0, true, 1.5) + rent(31, 0, true, 1.5) + rent(15, 0, false, 1.5);
     expect(await bal(U5)).toBeCloseTo(before5 + expected5, 2);
@@ -605,6 +613,7 @@ d('veritabanı kuralları', () => {
       await as(U2, 'select start_match($1)', [M]);
       await as(U2, 'select finish_early($1)', [M]);
       await as(U2, 'select submit_match($1)', [M]);
+      await voteAll(M);
       await as(A, 'select approve_match($1,false,null)', [M]);
       return M;
     };
@@ -772,6 +781,7 @@ d('veritabanı kuralları', () => {
     await as(U2, 'select (record_goal($1,$2,$3,null)).id', [M, randomUUID(), P['Okan']]);
     await as(U2, 'select finish_early($1)', [M]);
     await as(U2, 'select submit_match($1)', [M]);
+    await voteAll(M);
     await as(A, 'select approve_match($1,false,null)', [M]);
     const res = Object.fromEntries((await admin.query(`select id, result from selections where match_id=$1`, [M])).rows.map((x) => [x.id, x.result]));
     const expectStatus = (legs: string[]) => (legs.some((l) => res[l] === 'lost') ? 'lost' : legs.some((l) => res[l] === 'void') ? 'void' : 'won');
@@ -835,6 +845,82 @@ d('veritabanı kuralları', () => {
     await expectErr(as(U4, 'select cancel_offer($1)', [o3]), /sana ait değil/);
     await as(U3, 'select cancel_offer($1)', [o3]);
     expect((await one(`select status from property_offers where id=$1`, [o3])).status).toBe('cancelled');
+    const bad = await admin.query(`select p.id from profiles p left join transactions t on t.user_id=p.id group by p.id having p.balance <> coalesce(sum(t.amount),0)`);
+    expect(bad.rows).toEqual([]);
+  });
+
+  it('şike: oyuncu onayı, itirazla iptal, bildirim, admin kararı, ceza ve bahis yasağı', async () => {
+    const lineup = { AF: P['Okan'], AK: P['Caner'], BF: P['Burak'], BK: P['Tolga'] };
+    const finished = async () => {
+      const M = await createMatch(A, lineup);
+      const ms1 = await sel(M, 'ms', '1');
+      await as(U5, 'select place_bet($1, 50)', [ms1.id]);
+      await as(U2, 'select start_match($1)', [M]);
+      await as(U2, 'select (record_goal($1,$2,$3,null)).id', [M, randomUUID(), P['Okan']]);
+      await as(U2, 'select finish_early($1)', [M]);
+      return M;
+    };
+    // 1) onaya gönderilmeden oylama yok; sadece maçtakiler oylar; onaylarken şike girilemez
+    const M = await finished();
+    await expectErr(as(U2, 'select vote_match($1, true)', [M]), /oylamaya açık değil/);
+    await as(U2, 'select submit_match($1)', [M]);
+    await expectErr(as(U5, 'select vote_match($1, true)', [M]), /Sadece maçta oynayanlar/);
+    await expectErr(as(U2, 'select vote_match($1, true, $2)', [M, P['Burak']]), /Onaylarken şike/);
+    await expectErr(as(U2, 'select vote_match($1, false, $2)', [M, P['Caner']]), /diğer oyunculardan/);
+    // 2 onay + 1 itiraz: hâlâ 3. onay mümkün → bekler
+    await as(A, 'select vote_match($1, true)', [M]);
+    await as(U3, 'select vote_match($1, true)', [M]);
+    const r1 = (await as(U4, 'select vote_match($1, false, $2, $3) r', [M, P['Burak'], 'bilerek kaçırdı']))[0].r;
+    expect(r1).toMatchObject({ status: 'pending', approvals: 2, rejections: 1, needed: 3, voters: 4 });
+    await expectErr(as(A, 'select approve_match($1,false,null)', [M]), /2\/3 onay, 1 itiraz/);
+    // kupon yapan bildirir (oy sayılmaz), oyuncu olmayan ve kuponu olmayan bildiremez
+    await as(U5, 'select report_fix($1, $2, $3)', [M, P['Burak'], 'çok bariz']);
+    expect(await as(U2, 'select * from match_reports')).toHaveLength(0); // sadece admin ve bildiren görür
+    expect(await as(A, 'select * from match_reports where match_id=$1', [M])).toHaveLength(1);
+    // Caner fikrini değiştirip itiraz eder → 2 itiraz, 3 onay imkânsız → maç iptal, kuponlar iade
+    const b5 = await bal(U5);
+    const r2 = (await as(U2, 'select vote_match($1, false, null, $2) r', [M, 'skor yanlış']))[0].r;
+    expect(r2.status).toBe('rejected');
+    expect((await one('select status, bets_voided from matches where id=$1', [M]))).toEqual({ status: 'rejected', bets_voided: true });
+    expect(await bal(U5)).toBeCloseTo(b5 + 50, 2);
+
+    // 2) admin şike kararı (oylama bitmeden): iptal + iade + ceza; 2. kararda 3 maç bahis yasağı
+    const rule = async () => {
+      const Mx = await finished();
+      await as(U2, 'select submit_match($1)', [Mx]);
+      const bb = await bal(U3), b5x = await bal(U5);
+      const r = (await as(A, 'select admin_rule_fix($1, $2, 1000, $3) r', [Mx, P['Burak'], 'kendi kalesine attı']))[0].r;
+      expect(await bal(U5)).toBeCloseTo(b5x + 50, 2); // kupon iade
+      expect(await bal(U3)).toBeCloseTo(bb - Math.min(1000, bb), 2);
+      expect((await one('select status, decision_note from matches where id=$1', [Mx]))).toEqual({ status: 'rejected', decision_note: 'Şike: Burak · kendi kalesine attı' });
+      return r;
+    };
+    await expectErr(as(U2, 'select admin_rule_fix($1, $2)', [M, P['Burak']]), /sadece admin/);
+    await as(A, 'select admin_adjust_balance($1, 5000, $2)', [U3, 'test']);
+    expect(await rule()).toMatchObject({ count: 1, bet_ban_matches: 0 });
+    expect(await rule()).toMatchObject({ count: 2, bet_ban_matches: 3 });
+    expect(await as(U2, 'select count(*)::int c from fix_rulings')).toEqual([{ c: 2 }]); // herkes görür
+    // Burak'ın oynadığı sonraki 3 maç bahise kapalı, 4. açık
+    for (let i = 0; i < 4; i++) {
+      const Mi = await createMatch(A, lineup);
+      const msx = await sel(Mi, 'ms', 'X');
+      if (i < 3) {
+        expect((await one('select no_bets from matches where id=$1', [Mi])).no_bets).toBe(true);
+        await expectErr(as(U5, 'select place_bet($1, 10)', [msx.id]), /bahis kapalı/);
+      } else {
+        expect((await one('select no_bets from matches where id=$1', [Mi])).no_bets).toBe(false);
+        await as(U5, 'select place_bet($1, 10)', [msx.id]);
+      }
+      await as(U2, 'select cancel_match($1)', [Mi]);
+    }
+    // Burak'ın oynamadığı maç etkilenmez
+    expect((await one('select bet_ban_matches from players where id=$1', [P['Burak']])).bet_ban_matches).toBe(0);
+    // admin "yine de onayla" ile oy beklemeden onaylayabilir
+    const My = await finished();
+    await as(U2, 'select submit_match($1)', [My]);
+    await expectErr(as(U2, 'select admin_force_approve($1)', [My]), /sadece admin/);
+    await as(A, 'select admin_force_approve($1)', [My]);
+    expect((await one('select status from matches where id=$1', [My])).status).toBe('approved');
     const bad = await admin.query(`select p.id from profiles p left join transactions t on t.user_id=p.id group by p.id having p.balance <> coalesce(sum(t.amount),0)`);
     expect(bad.rows).toEqual([]);
   });

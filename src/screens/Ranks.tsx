@@ -1,3 +1,4 @@
+import { FixBadge } from '../ui/votes';
 import { useState } from 'react';
 import { START_BALANCE } from '../../supabase/functions/_shared/types.ts';
 import { coin, odds, pct, signed } from '../lib/format';
@@ -51,6 +52,7 @@ export function RanksScreen() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 truncate font-semibold">
                   {r.display_name}
+                  <FixBadge userId={r.user_id} />
                   {r.in_default && <span className="rounded-full bg-loss/15 px-2 py-0.5 text-[11px] font-bold text-loss">batık</span>}
                 </div>
                 <div className="text-xs text-dim num">

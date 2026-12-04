@@ -2,10 +2,10 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { create } from 'zustand';
 import { rpc } from './api';
 import { supabase } from './supabase';
-import type { Achievement, GroupBonus, PropertyOffer, BankAccount, BankEvent, BankQuote, Loan, Property, PropertyOwner, Sponsorship, SportsCoupon, SportsEvent } from './types';
+import type { Achievement, FixRuling, MatchVote, GroupBonus, PropertyOffer, BankAccount, BankEvent, BankQuote, Loan, Property, PropertyOwner, Sponsorship, SportsCoupon, SportsEvent } from './types';
 import type { Bet, HistoryMatch, LeaderRow, Market, MatchEvent, MatchRow, Player, Profile, Selection } from './types';
 
-type Part = 'bank' | 'achievements' | 'access' | 'estate' | 'sports' | 'sportsCoupons' | 'me' | 'profiles' | 'players' | 'current' | 'events' | 'markets' | 'matchBets' | 'myBets' | 'allBets' | 'queue' | 'history' | 'leaderboard';
+type Part = 'votes' | 'fixes' | 'bank' | 'achievements' | 'access' | 'estate' | 'sports' | 'sportsCoupons' | 'me' | 'profiles' | 'players' | 'current' | 'events' | 'markets' | 'matchBets' | 'myBets' | 'allBets' | 'queue' | 'history' | 'leaderboard';
 
 interface State {
   booted: boolean;
@@ -34,6 +34,9 @@ interface State {
   offers: PropertyOffer[];
   groupBonuses: GroupBonus[];
   achievements: Achievement[];
+  /** onay bekleyen maçların oyuncu oyları */
+  votes: MatchVote[];
+  fixes: FixRuling[];
   bank: { account: BankAccount | null; loan: Loan | null; quote: BankQuote | null; events: BankEvent[] };
   /** bültendeki (başlamamış) futbol maçları */
   sportsEvents: SportsEvent[];
@@ -128,6 +131,16 @@ export const useStore = create<State>((set, get) => {
           events: (e.data ?? []).map((x) => num(x as BankEvent, ['amount'])),
         },
       });
+    },
+    votes: async () => {
+      const ids = get().queue.map((m) => m.id);
+      if (!ids.length) return set({ votes: [] });
+      const { data } = await supabase.from('match_votes').select('*').in('match_id', ids);
+      if (data) set({ votes: data as MatchVote[] });
+    },
+    fixes: async () => {
+      const { data } = await supabase.from('fix_rulings').select('*').order('created_at', { ascending: false });
+      if (data) set({ fixes: data.map((f) => num(f as FixRuling, ['fine'])) });
     },
     achievements: async () => {
       const { data } = await supabase.from('achievements').select('*').order('id', { ascending: false });
@@ -224,7 +237,10 @@ export const useStore = create<State>((set, get) => {
     },
     queue: async () => {
       const { data } = await supabase.from('matches').select('*').in('status', ['review', 'pending']).order('created_at');
-      if (data) set({ queue: data as MatchRow[] });
+      if (data) {
+        set({ queue: data as MatchRow[] });
+        await loaders.votes();
+      }
     },
     history: async () => {
       const h = await rpc<HistoryMatch[]>('approved_history').catch(() => null);
@@ -261,6 +277,8 @@ export const useStore = create<State>((set, get) => {
     offers: [],
     groupBonuses: [],
     achievements: [],
+    votes: [],
+    fixes: [],
     bank: { account: null, loan: null, quote: null, events: [] },
     sportsEvents: [],
     sportsCoupons: [],
@@ -284,7 +302,7 @@ export const useStore = create<State>((set, get) => {
       const me = get().me;
       if (me?.status === 'active') {
         rpc('finalize_periods').catch(() => null);
-        await Promise.all([get().refresh('access', 'bank', 'achievements', 'estate', 'sportsCoupons', 'profiles', 'players', 'current', 'myBets', 'allBets', 'queue', 'history', 'leaderboard'), get().syncClock()]);
+        await Promise.all([get().refresh('access', 'fixes', 'bank', 'achievements', 'estate', 'sportsCoupons', 'profiles', 'players', 'current', 'myBets', 'allBets', 'queue', 'history', 'leaderboard'), get().syncClock()]);
         if (gen !== generation) return;
         channel = supabase
           .channel(`db-${gen}-${Date.now()}`)
@@ -311,6 +329,8 @@ export const useStore = create<State>((set, get) => {
           .on('postgres_changes', { event: '*', schema: 'public', table: 'property_owners' }, () => schedule('estate'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'sponsorships' }, () => schedule('estate'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'property_offers' }, () => schedule('estate'))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'match_votes' }, () => schedule('votes'))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'fix_rulings' }, () => schedule('fixes', 'me'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'loans' }, () => schedule('bank', 'leaderboard'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'bank_accounts' }, () => schedule('bank'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'sports_coupons' }, () => schedule('sportsCoupons'))

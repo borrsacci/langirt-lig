@@ -14,14 +14,17 @@ import type { Bet, MatchEvent, MatchRow, Selection } from '../lib/types';
 import { Button, Card, Coin, Empty, Section, Segmented, Sheet, TeamDot, cn, confirm, inputCls, toast } from '../ui/kit';
 import { PushPrompt } from '../ui/notifications';
 import { withSels } from '../ui/bets';
+import { PendingVotes } from '../ui/votes';
 import { BetRow, EventFeed, ProbBar, Scoreboard, TeamLine, roleName, teamName, useRemaining } from '../ui/match';
 
 export function MatchScreen() {
   const current = useStore((s) => s.current);
-  if (!current) return <Setup />;
-  if (current.status === 'open') return <OpenView match={current} />;
-  if (current.status === 'live') return <LiveView match={current} />;
-  return <ReviewView match={current} />;
+  return (
+    <>
+      <PendingVotes />
+      {!current ? <Setup /> : current.status === 'open' ? <OpenView match={current} /> : current.status === 'live' ? <LiveView match={current} /> : <ReviewView match={current} />}
+    </>
+  );
 }
 
 function useCanControl(m: MatchRow) {
@@ -300,7 +303,11 @@ function OpenView({ match }: { match: MatchRow }) {
         </Section>
       )}
 
-      <Bulletin match={match} />
+      {match.no_bets ? (
+        <Card className="text-center text-sm text-chrome">Bu maçta bahis kapalı: kadroda şike cezası olan bir oyuncu var.</Card>
+      ) : (
+        <Bulletin match={match} />
+      )}
     </div>
   );
 }

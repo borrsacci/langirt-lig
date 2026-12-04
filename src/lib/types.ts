@@ -74,6 +74,8 @@ export interface MatchRow extends MatchCore {
   decision_note: string | null;
   model: ModelSnapshot;
   version: number;
+  /** şike cezası nedeniyle bahise kapalı */
+  no_bets?: boolean;
 }
 
 export interface ModelSnapshot {
@@ -253,4 +255,30 @@ export interface BankQuote {
   deposit_rate: number;
   enabled: boolean;
   assets: number;
+}
+
+export interface MatchVote {
+  match_id: string;
+  user_id: string;
+  approve: boolean;
+  accused: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+export interface MatchReport {
+  match_id: string;
+  user_id: string;
+  accused: string;
+  note: string | null;
+}
+
+export interface FixRuling {
+  id: string;
+  match_id: string;
+  player_id: string;
+  user_id: string | null;
+  fine: number;
+  note: string | null;
+  created_at: string;
 }

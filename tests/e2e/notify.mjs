@@ -135,7 +135,7 @@ try {
   // onaydan önce sonuç bildirimi gitmez
   await call('/functions/v1/notify', admin.tok, { action: 'settled', match_id: cm.match_id });
   check(!(inbox.sefa ?? []).some((m) => m.title.startsWith('Maç bitti')), 'onaysız maç için sonuç bildirimi gitti');
-  await rpc(admin.tok, 'approve_match', { p_match: cm.match_id, p_void_bets: false, p_note: null });
+  await rpc(admin.tok, 'admin_force_approve', { p_match: cm.match_id, p_void_bets: false, p_note: null });
   await call('/functions/v1/notify', admin.tok, { action: 'settled', match_id: cm.match_id });
   await call('/functions/v1/notify', admin.tok, { action: 'settled', match_id: cm.match_id }); // ikinci kez: gitmemeli
   await wait(300);

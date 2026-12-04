@@ -1,3 +1,4 @@
+import { FixBadge } from '../ui/votes';
 import { ChevronRight, LogOut, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { coin, signed, when } from '../lib/format';
@@ -74,7 +75,9 @@ export function ProfileScreen() {
     <div className="space-y-5 pt-2">
       <Card className="flex items-center justify-between">
         <div>
-          <div className="font-display text-2xl font-bold">{me.display_name}</div>
+          <div className="flex items-center gap-2 font-display text-2xl font-bold">
+            {me.display_name} <FixBadge userId={me.id} />
+          </div>
           <div className="text-sm text-dim">
             @{me.username}
             {player ? ` · oyuncu: ${player.name}` : ' · oyuncu profiline bağlı değil'}
